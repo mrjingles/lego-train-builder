@@ -22,6 +22,8 @@ type Props = {
   highlightRoute: number | null
   ghost: Piece[]
   onToggleSwitch: (id: string) => void
+  moveAll?: boolean
+  onBusy?: (busy: boolean) => void
 }
 
 type Drag =
@@ -30,7 +32,7 @@ type Drag =
   | null
 
 export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
-  { ed, graph, outside, routes, showRoutes, highlightRoute, ghost, onToggleSwitch },
+  { ed, graph, outside, routes, showRoutes, highlightRoute, ghost, onToggleSwitch, moveAll, onBusy },
   ref,
 ) {
   const svgRef = useRef<SVGSVGElement>(null)
@@ -98,7 +100,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
     if (pieceId) {
       e.stopPropagation()
       let ids = [pieceId]
-      if (e.shiftKey) {
+      if (moveAll) ids = layout.pieces.map((p) => p.id)
+      else if (e.shiftKey) {
         // move the whole connected group
         const seen = new Set([pieceId])
         const stack = [pieceId]
@@ -135,6 +138,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
     const dx = e.clientX - d.sx
     const dy = e.clientY - d.sy
     if (!d.moved && Math.hypot(dx, dy) < 4) return
+    if (!d.moved) onBusy?.(true)
     d.moved = true
     if (d.kind === 'pan') {
       setCam({ ...d.cam, cx: d.cam.cx - dx / d.cam.z, cy: d.cam.cy - dy / d.cam.z })
@@ -154,6 +158,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
     if (pointers.current.size < 2) pinch.current = null
     const d = drag.current
     drag.current = null
+    onBusy?.(false)
     if (!d) return
     if (d.kind === 'pan') {
       if (!d.moved) ed.setSelected(null)

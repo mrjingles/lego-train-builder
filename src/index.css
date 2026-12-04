@@ -5,14 +5,22 @@ input,select{font:inherit}
 .canvas{position:fixed;inset:0;touch-action:none;user-select:none;display:block}
 .piece{cursor:grab}
 .card{background:#fff;border-radius:12px;box-shadow:0 1px 3px rgba(60,64,67,.3),0 4px 8px 3px rgba(60,64,67,.15)}
-.topbar{position:fixed;top:12px;left:12px;display:flex;align-items:center;gap:8px;padding:6px 8px 6px 14px;z-index:10;width:380px;max-width:calc(100vw - 24px)}
+.float{position:fixed;top:12px;left:12px;z-index:10;width:380px;max-width:calc(100vw - 24px);display:flex;flex-direction:column;gap:8px;max-height:calc(100vh - 70px);transition:opacity .15s}
+.float.see .card{background:rgba(255,255,255,.62);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.float.see:hover .card{background:rgba(255,255,255,.95)}
+.float.busy{opacity:.2;pointer-events:none}
+.topbar{display:flex;align-items:center;gap:6px;padding:6px 8px 6px 4px}
+.grip{cursor:grab;color:#9aa0a6;font-size:18px;padding:6px 4px;touch-action:none;user-select:none}
+.grip:active{cursor:grabbing}
+.icon-btn.on{background:#e8f0fe;color:#1a73e8}
+.mode-pill{position:fixed;left:50%;transform:translateX(-50%);top:16px;padding:8px 8px 8px 16px;display:flex;align-items:center;gap:10px;z-index:12;font-size:14px}
 .logo{width:28px;height:28px;border-radius:6px;background:#d01012;display:grid;place-items:center;color:#fff;font-weight:800;font-size:13px;flex:none}
 .name-input{border:none;outline:none;font-size:16px;flex:1;min-width:0;padding:6px 4px;border-radius:6px}
 .name-input:focus{background:#f1f3f4}
 .icon-btn{border:none;background:none;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;color:#5f6368;font-size:18px;flex:none}
 .icon-btn:hover{background:#f1f3f4}
 .icon-btn:disabled{opacity:.35;cursor:default;background:none}
-.side{position:fixed;top:72px;left:12px;width:380px;max-width:calc(100vw - 24px);max-height:calc(100vh - 140px);display:flex;flex-direction:column;z-index:9;overflow:hidden}
+.side{display:flex;flex-direction:column;overflow:hidden;min-height:0}
 .side.collapsed .side-body{display:none}
 .tabs{display:flex;border-bottom:1px solid #e0e0e0;padding:0 6px}
 .tab{flex:1;border:none;background:none;padding:12px 4px 10px;color:#5f6368;font-size:13px;font-weight:500;border-bottom:3px solid transparent;display:flex;flex-direction:column;align-items:center;gap:2px}
@@ -72,10 +80,11 @@ table.inv td.num{text-align:center}
 .small{font-size:12px;color:#80868b}
 label.chk{display:flex;align-items:center;gap:8px;font-size:13px;margin:8px 0}
 @media (max-width:700px){
-  .side{top:auto;bottom:0;left:0;right:0;width:100%;max-width:none;max-height:48vh;border-radius:16px 16px 0 0}
-  .topbar{width:calc(100vw - 150px)}
+  .float{width:calc(100vw - 24px)}
+  .float .side{max-height:45vh}
+  .toolbar{top:auto;bottom:12px}
   .status{display:none}
   .zoom{bottom:auto;top:70px}
   .sel-pop{bottom:calc(48vh + 10px)}
 }
-@media print{.side,.toolbar,.zoom,.status,.topbar,.sel-pop{display:none}}
+@media print{.float,.toolbar,.zoom,.status,.sel-pop{display:none}}

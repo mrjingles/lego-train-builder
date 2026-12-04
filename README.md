@@ -12,7 +12,9 @@ Web-App zum Planen von LEGO® City Zugstrecken (2D-Draufsicht).
 - Raum/Tisch mit Größe und Untergrund (Parkett, Teppich, Fliesen …)
 - Export als PNG, Bauplan drucken/PDF, Speichern/Öffnen als Datei, Autosave im Browser
 
-Tasten: `1`–`6` Teile, `Tab` andersherum, `Entf` löschen, `R` drehen, `Strg+Z/Y`.
+Menü über ⠿ verschiebbar, ◐ macht es durchsichtig, ✥ verschiebt die ganze Strecke.
+
+Tasten: `1`–`7` Teile, `Tab` andersherum, `Entf` löschen, `R` drehen, `Strg+Z/Y`.
 
 ## Entwicklung
 ```bash

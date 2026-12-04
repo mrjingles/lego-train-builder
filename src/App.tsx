@@ -1,3 +1,4 @@
+import type React from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Canvas, ROUTE_COLORS } from './components/Canvas'
 import type { CanvasHandle } from './components/Canvas'
@@ -41,6 +42,41 @@ export default function App() {
   const [ghost, setGhost] = useState<{ pieces: Piece[]; endKey: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const lastPlaced = useRef<LastPlaced | null>(null)
+  const [moveAll, setMoveAll] = useState(false)
+  const [canvasBusy, setCanvasBusy] = useState(false)
+  const [seeThrough, setSeeThrough] = useState(() => localStorage.getItem('ltb.see') === '1')
+  const [panelPos, setPanelPos] = useState<{ x: number; y: number } | null>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('ltb.panel') ?? 'null')
+    } catch {
+      return null
+    }
+  })
+  useEffect(() => {
+    try {
+      localStorage.setItem('ltb.see', seeThrough ? '1' : '0')
+      localStorage.setItem('ltb.panel', JSON.stringify(panelPos))
+    } catch {
+      /* ignore */
+    }
+  }, [seeThrough, panelPos])
+  const panelDrag = useRef<{ sx: number; sy: number; x: number; y: number } | null>(null)
+  const startPanelDrag = (e: React.PointerEvent) => {
+    const el = (e.currentTarget as HTMLElement).closest('.float') as HTMLElement
+    const r = el.getBoundingClientRect()
+    ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+    panelDrag.current = { sx: e.clientX, sy: e.clientY, x: r.left, y: r.top }
+  }
+  const movePanel = (e: React.PointerEvent) => {
+    const d = panelDrag.current
+    if (!d) return
+    const x = Math.min(window.innerWidth - 120, Math.max(-300, d.x + e.clientX - d.sx))
+    const y = Math.min(window.innerHeight - 60, Math.max(0, d.y + e.clientY - d.sy))
+    setPanelPos({ x, y })
+  }
+  const endPanelDrag = () => {
+    panelDrag.current = null
+  }
 
   const graph = useMemo(() => buildGraph(layout.pieces), [layout.pieces])
   const roomW = layout.room.widthCm / STUD_CM
@@ -238,11 +274,20 @@ export default function App() {
         highlightRoute={hlRoute}
         ghost={ghost?.pieces ?? []}
         onToggleSwitch={toggleSwitch}
+        moveAll={moveAll}
+        onBusy={setCanvasBusy}
       />
+      {moveAll && <div className="mode-pill card">✥ Ganze Strecke verschieben ist an: zieh ein Teil <button className="btn" onClick={() => setMoveAll(false)}>Fertig</button></div>}
 
+      <div
+        className={`float${seeThrough ? ' see' : ''}${canvasBusy ? ' busy' : ''}`}
+        style={panelPos ? { left: panelPos.x, top: panelPos.y } : undefined}
+      >
       <div className="topbar card">
+        <div className="grip" title="Menü verschieben" onPointerDown={startPanelDrag} onPointerMove={movePanel} onPointerUp={endPanelDrag} onPointerCancel={endPanelDrag} onDoubleClick={() => setPanelPos(null)}>⠿</div>
         <div className="logo">LTB</div>
         <input className="name-input" value={layout.name} onChange={(e) => ed.setLive((l) => ({ ...l, name: e.target.value }))} aria-label="Name der Strecke" />
+        <button className={`icon-btn${seeThrough ? ' on' : ''}`} title="Menü durchsichtig" onClick={() => setSeeThrough((v) => !v)}>◐</button>
         <button className="icon-btn" title={collapsed ? 'Seitenleiste öffnen' : 'Seitenleiste schließen'} onClick={() => setCollapsed((c) => !c)}>
           {collapsed ? '☰' : '‹'}
         </button>
@@ -398,8 +443,10 @@ export default function App() {
           )}
         </div>
       </div>
+      </div>
 
       <div className="toolbar card">
+        <button className={`icon-btn${moveAll ? ' on' : ''}`} title="Ganze Strecke verschieben: jedes gezogene Teil nimmt alle Teile mit" onClick={() => setMoveAll((v) => !v)}>✥</button>
         <button className="icon-btn" title="Rückgängig (Strg+Z)" disabled={!ed.canUndo} onClick={ed.undo}>↶</button>
         <button className="icon-btn" title="Wiederholen (Strg+Y)" disabled={!ed.canRedo} onClick={ed.redo}>↷</button>
         <button className="icon-btn" title="Menü" onClick={() => setMenu((m) => !m)}>⋮</button>
