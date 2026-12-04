@@ -172,7 +172,7 @@ function walkRoute(pieces: Map<string, Piece>, g: Graph, start: EndRef): Route |
   for (const s of steps) {
     const p = pieces.get(s.pieceId)!
     len += pathPoints(p.type, pathIndex(p.type, s.enter, s.exit)).len
-    if (PIECES[p.type].isSwitch && s.enter === 0) switchStates[p.id] = p.state ?? 0
+    if ((PIECES[p.type].exits[s.enter]?.length ?? 0) > 1) switchStates[p.id] = p.state ?? 0
   }
   return { key: edgeKeys.join('|'), steps, loop, lengthCm: len * STUD_CM, switchStates }
 }

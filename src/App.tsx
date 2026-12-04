@@ -23,6 +23,7 @@ const PALETTE: PaletteItem[] = [
   { type: 'switchL', ci: 0, label: 'Weiche links', kbd: '4' },
   { type: 'switchR', ci: 0, label: 'Weiche rechts', kbd: '5' },
   { type: 'crossing', ci: 0, label: 'Kreuzung', kbd: '6' },
+  { type: 'crossover', ci: 0, label: 'Gleiswechsel', kbd: '7' },
 ]
 
 type LastPlaced = { id: string; end: WorldConn; ci: number; type: PieceType }
@@ -79,11 +80,11 @@ export default function App() {
         end = o
         piece = attachPiece(type, ci, end)
       } else if (!layout.pieces.length) {
-        end = { pieceId: '', ci: 0, x: roomW / 2 - 16, y: roomH - 30, a: 180 }
+        end = { pieceId: '', ci: 0, x: roomW / 2 - 16, y: roomH - 30, a: 0 }
         piece = attachPiece(type, ci, end)
       } else {
         const c = canvas.current!.center()
-        end = { pieceId: '', ci: 0, x: c.x, y: c.y, a: 180 }
+        end = { pieceId: '', ci: 0, x: c.x, y: c.y, a: 0 }
         piece = attachPiece(type, ci, end)
       }
       const pieces = [...layout.pieces, piece]

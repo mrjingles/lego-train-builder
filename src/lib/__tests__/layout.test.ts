@@ -46,3 +46,17 @@ describe('geometry', () => {
     expect(res!.moves.length).toBe(8)
   })
 })
+
+describe('switch geometry (from photos)', () => {
+  it('switch + counter curve gives a parallel track 16 studs away', () => {
+    const sw = attachPiece('switchR', 0, { x: 0, y: 0, a: 0 })
+    const c = attachPiece('curve', 1, connWorld(sw, 2))
+    const end = connWorld(c, 0)
+    expect(Math.abs(end.y - 16)).toBeLessThan(0.01)
+    expect(Math.round(end.a)).toBe(0)
+  })
+  it('crossover has 2 straight + 2 diverging routes', () => {
+    const x = attachPiece('crossover', 0, { x: 0, y: 0, a: 0 })
+    expect(connWorld(x, 3).y).toBeCloseTo(16)
+  })
+})

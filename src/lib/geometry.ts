@@ -2,11 +2,15 @@
 // Angles in degrees; 0 = +x, 90 = +y (clockwise on screen).
 
 export type Vec = { x: number; y: number }
-export type Seg = { kind: 'line'; len: number } | { kind: 'arc'; r: number; deg: number }
+export type Seg =
+  | { kind: 'line'; len: number }
+  | { kind: 'arc'; r: number; deg: number }
+  /** smooth cubic curve to a point given relative to the current pose, ending with heading change dh */
+  | { kind: 'bezier'; dx: number; dy: number; dh: number }
 export type Connector = { x: number; y: number; a: number } // a = outward direction
 export type PathDef = { from: number; to: number; segs: Seg[] }
 
-export type PieceType = 'straight' | 'curve' | 'switchL' | 'switchR' | 'crossing'
+export type PieceType = 'straight' | 'curve' | 'switchL' | 'switchR' | 'crossing' | 'crossover'
 
 export type PieceDef = {
   type: PieceType
@@ -17,6 +21,8 @@ export type PieceDef = {
   /** exits[enterConnector] = possible exit connectors (switch: index 0 straight, 1 diverging) */
   exits: number[][]
   isSwitch?: boolean
+  /** for switches: which switch state each path belongs to */
+  pathState?: number[]
   hint: string
 }
 
@@ -45,6 +51,28 @@ export function walk(p: Vec, h: number, segs: Seg[], step = 1): { pts: Vec[]; en
       for (let i = 1; i <= n; i++) pts.push({ x: cur.x + (d.x * s.len * i) / n, y: cur.y + (d.y * s.len * i) / n })
       cur = { x: cur.x + d.x * s.len, y: cur.y + d.y * s.len }
       len += s.len
+    } else if (s.kind === 'bezier') {
+      const d0 = dir(head)
+      const e = { x: cur.x + d0.x * s.dx - d0.y * s.dy, y: cur.y + d0.y * s.dx + d0.x * s.dy }
+      const d1 = dir(head + s.dh)
+      const k = Math.hypot(s.dx, s.dy) / 3
+      const c1 = { x: cur.x + d0.x * k, y: cur.y + d0.y * k }
+      const c2 = { x: e.x - d1.x * k, y: e.y - d1.y * k }
+      const n = 24
+      let prev = cur
+      for (let i = 1; i <= n; i++) {
+        const t = i / n
+        const u = 1 - t
+        const q = {
+          x: u * u * u * cur.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * e.x,
+          y: u * u * u * cur.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * e.y,
+        }
+        len += Math.hypot(q.x - prev.x, q.y - prev.y)
+        pts.push(q)
+        prev = q
+      }
+      cur = e
+      head = head + s.dh
     } else {
       const sg = Math.sign(s.deg)
       const c = { x: cur.x + s.r * dir(head + sg * 90).x, y: cur.y + s.r * dir(head + sg * 90).y }
@@ -63,14 +91,17 @@ export function walk(p: Vec, h: number, segs: Seg[], step = 1): { pts: Vec[]; en
   return { pts, end: cur, h: head, len }
 }
 
+/** Parallel track spacing (centre to centre) produced by switch + counter-curve, as on the real LEGO City switch. */
+export const PARALLEL_SPACING = 16
+
 function switchDef(type: 'switchL' | 'switchR'): PieceDef {
-  // Approximation of the LEGO City switch (set 60238): 32 studs long,
-  // diverging leg = R40 arc of 22.5° followed by a straight, ending at x = 32.
+  // LEGO City switch (set 60238): 32 studs long. Measured from photos: the diverging leg
+  // ends level with the straight end, at 22.5°, so that one counter-curve (R40) gives a
+  // parallel track 16 studs away (centre to centre).
   const sg = type === 'switchR' ? 1 : -1
-  const arcX = R40 * Math.sin(rad(CURVE_DEG))
-  const tail = (32 - arcX) / Math.cos(rad(CURVE_DEG))
-  const div: Seg[] = [{ kind: 'arc', r: R40, deg: sg * CURVE_DEG }, { kind: 'line', len: tail }]
-  const w = walk({ x: 0, y: 0 }, 0, div)
+  const curveDy = R40 * (1 - Math.cos(rad(CURVE_DEG)))
+  const dy = PARALLEL_SPACING - curveDy
+  const div: Seg[] = [{ kind: 'bezier', dx: 32, dy: sg * dy, dh: sg * CURVE_DEG }]
   return {
     type,
     name: type === 'switchR' ? 'Weiche rechts' : 'Weiche links',
@@ -78,7 +109,7 @@ function switchDef(type: 'switchL' | 'switchR'): PieceDef {
     connectors: [
       { x: 0, y: 0, a: 180 },
       { x: 32, y: 0, a: 0 },
-      { x: w.end.x, y: w.end.y, a: norm(w.h) },
+      { x: 32, y: sg * dy, a: norm(sg * CURVE_DEG) },
     ],
     paths: [
       { from: 0, to: 1, segs: [{ kind: 'line', len: 32 }] },
@@ -86,6 +117,7 @@ function switchDef(type: 'switchL' | 'switchR'): PieceDef {
     ],
     exits: [[1, 2], [0], [0]],
     isSwitch: true,
+    pathState: [0, 1],
     hint: 'Set 60238',
   }
 }
@@ -136,9 +168,31 @@ export const PIECES: Record<PieceType, PieceDef> = {
     exits: [[1], [0], [3], [2]],
     hint: '90°-Kreuzung',
   },
+  crossover: {
+    type: 'crossover',
+    name: 'Doppel-Gleiswechsel',
+    short: 'Gleiswechsel',
+    // two parallel tracks 16 studs apart, 48 studs long, with an X of diverging routes
+    connectors: [
+      { x: 0, y: 0, a: 180 },
+      { x: 48, y: 0, a: 0 },
+      { x: 0, y: 16, a: 180 },
+      { x: 48, y: 16, a: 0 },
+    ],
+    paths: [
+      { from: 0, to: 1, segs: [{ kind: 'line', len: 48 }] },
+      { from: 2, to: 3, segs: [{ kind: 'line', len: 48 }] },
+      { from: 0, to: 3, segs: [{ kind: 'bezier', dx: 48, dy: 16, dh: 0 }] },
+      { from: 2, to: 1, segs: [{ kind: 'bezier', dx: 48, dy: -16, dh: 0 }] },
+    ],
+    exits: [[1, 3], [0, 2], [3, 1], [2, 0]],
+    isSwitch: true,
+    pathState: [0, 0, 1, 1],
+    hint: 'Zwei parallele Gleise, 16 Noppen Abstand',
+  },
 }
 
-export const PIECE_ORDER: PieceType[] = ['straight', 'curve', 'switchL', 'switchR', 'crossing']
+export const PIECE_ORDER: PieceType[] = ['straight', 'curve', 'switchL', 'switchR', 'crossing', 'crossover']
 
 export type Pose = { x: number; y: number; rot: number }
 

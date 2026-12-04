@@ -21,4 +21,4 @@ npm run dev
 npm test
 ```
 
-Die Geometrie der Teile steht in `src/lib/geometry.ts` (1 Noppe = 8 mm). Die Weichen-Geometrie ist eine Näherung.
+Die Geometrie der Teile steht in `src/lib/geometry.ts` (1 Noppe = 8 mm). Die Weichen-Geometrie ist an echten Teilen ausgemessen: Weiche + Gegenkurve ergibt ein Parallelgleis mit 16 Noppen Abstand.

@@ -27,13 +27,15 @@ function geom(type: PieceType) {
 export const TrackPiece = memo(function TrackPiece({ type, state = 0, selected, warn, ghost }: Props) {
   const def = PIECES[type]
   const g = geom(type)
-  const order = def.isSwitch ? (state === 1 ? [0, 1] : [1, 0]) : g.map((_, i) => i)
+  const isActive = (i: number) => !def.pathState || def.pathState[i] === state
+  const idx = g.map((_, i) => i)
+  const order = [...idx.filter((i) => !isActive(i)), ...idx.filter(isActive)]
   return (
     <g opacity={ghost ? 0.55 : 1}>
       {selected && g.map((p, i) => <path key={'s' + i} d={p.base} className="trk-sel" />)}
       {warn && g.map((p, i) => <path key={'w' + i} d={p.base} className="trk-warn" />)}
       {order.map((i) => (
-        <g key={i} className={def.isSwitch && i !== state ? 'trk-inactive' : undefined}>
+        <g key={i} className={isActive(i) ? undefined : 'trk-inactive'}>
           <path d={g[i].base} className={ghost ? 'trk-base ghost' : 'trk-base'} />
           <path d={g[i].base} className="trk-ties" />
           <path d={g[i].l} className="trk-rail" />

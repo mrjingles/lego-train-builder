@@ -48,12 +48,13 @@ function load<T>(k: string, fb: () => T): T {
 
 export function useEditor() {
   const [layout, setLayoutRaw] = useState<Layout>(() => load(LS_LAYOUT, defaultLayout))
-  const [settings, setSettings] = useState<Settings>(() =>
-    load(LS_SETTINGS, () => ({
+  const [settings, setSettings] = useState<Settings>(() => {
+    const s = load(LS_SETTINGS, () => ({
       inventory: { ...emptyInventory(), straight: 16, curve: 16 } as Inventory,
       onlyInventory: false,
-    })),
-  )
+    }))
+    return { ...s, inventory: { ...emptyInventory(), ...s.inventory } }
+  })
   const [activeEnd, setActiveEnd] = useState<EndRef | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
   const past = useRef<Layout[]>([])

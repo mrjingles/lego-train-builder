@@ -275,7 +275,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
       {layout.pieces
         .filter((p) => PIECES[p.type].isSwitch)
         .map((p) => {
-          const pos = toWorld(p, { x: 6, y: p.type === 'switchR' ? -11 : 11 })
+          const pos = toWorld(p, p.type === 'crossover' ? { x: 24, y: 8 } : { x: 6, y: p.type === 'switchR' ? -11 : 11 })
           return (
             <g
               key={'lv' + p.id}
@@ -289,7 +289,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
             >
               <circle r={Math.max(3, 9 / cam.z)} className={p.state === 1 ? 'lever-bg div' : 'lever-bg'} />
               <text fontSize={Math.max(3, 9 / cam.z)} textAnchor="middle" dominantBaseline="central">
-                {p.state === 1 ? '↗' : '→'}
+                {p.state === 1 ? (p.type === 'crossover' ? '✕' : '↗') : (p.type === 'crossover' ? '=' : '→')}
               </text>
             </g>
           )
