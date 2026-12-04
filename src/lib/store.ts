@@ -61,10 +61,10 @@ export function useEditor() {
   const [, force] = useState(0)
 
   useEffect(() => {
-    localStorage.setItem(LS_LAYOUT, JSON.stringify(layout))
+    try { localStorage.setItem(LS_LAYOUT, JSON.stringify(layout)) } catch { /* storage unavailable */ }
   }, [layout])
   useEffect(() => {
-    localStorage.setItem(LS_SETTINGS, JSON.stringify(settings))
+    try { localStorage.setItem(LS_SETTINGS, JSON.stringify(settings)) } catch { /* storage unavailable */ }
   }, [settings])
 
   const commit = useCallback((fn: (l: Layout) => Layout) => {
