@@ -14,7 +14,7 @@ Web-App zum Planen von LEGO® City Zugstrecken (2D-Draufsicht).
 
 Menü über ⠿ verschiebbar, ◐ macht es durchsichtig, ✥ verschiebt die ganze Strecke.
 
-Tasten: `1`–`7` Teile, `Tab` andersherum, `Entf` löschen, `R` drehen, `Strg+Z/Y`.
+Tasten: `1`–`7` Teile (6 = Gleiswechsel 7996, 7 = 90°-Kreuzung, kein Lego-Original), `Tab` andersherum, `Entf` löschen, `R` drehen, `Strg+Z/Y`.
 
 ## Entwicklung
 ```bash

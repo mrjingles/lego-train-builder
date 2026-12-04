@@ -23,8 +23,8 @@ const PALETTE: PaletteItem[] = [
   { type: 'curve', ci: 0, label: 'Kurve rechts', kbd: '3' },
   { type: 'switchL', ci: 0, label: 'Weiche links', kbd: '4' },
   { type: 'switchR', ci: 0, label: 'Weiche rechts', kbd: '5' },
-  { type: 'crossing', ci: 0, label: 'Kreuzung', kbd: '6' },
-  { type: 'crossover', ci: 0, label: 'Gleiswechsel', kbd: '7' },
+  { type: 'crossover', ci: 0, label: 'Gleiswechsel', kbd: '6' },
+  { type: 'crossing', ci: 0, label: 'Kreuzung 90°', kbd: '7' },
 ]
 
 type LastPlaced = { id: string; end: WorldConn; ci: number; type: PieceType }
