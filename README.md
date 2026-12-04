@@ -1,0 +1,24 @@
+# Lego Train Builder
+
+Web-App zum Planen von LEGO® City Zugstrecken (2D-Draufsicht).
+
+## Funktionen (v0.1)
+- Vollbild-Canvas mit Zoom/Pan, Seitenleiste im Karten-Stil
+- Schienen: Gerade, Kurve (R40), Weiche links/rechts, Kreuzung – Teile rasten an offenen Enden ein
+- Offene Enden rot, Lücken rot gestrichelt, Teile außerhalb des Raums orange
+- Katalog mit Bestand, „frei“-Anzeige und Einkaufsliste
+- Weichen per Klick umschalten, alle Routen (Rundkurse, Stumpfgleise) farbig
+- Auto-Schließen: findet die kürzeste Verbindung aus Geraden und Kurven
+- Raum/Tisch mit Größe und Untergrund (Parkett, Teppich, Fliesen …)
+- Export als PNG, Bauplan drucken/PDF, Speichern/Öffnen als Datei, Autosave im Browser
+
+Tasten: `1`–`6` Teile, `Tab` andersherum, `Entf` löschen, `R` drehen, `Strg+Z/Y`.
+
+## Entwicklung
+```bash
+npm install
+npm run dev
+npm test
+```
+
+Die Geometrie der Teile steht in `src/lib/geometry.ts` (1 Noppe = 8 mm). Die Weichen-Geometrie ist eine Näherung.
