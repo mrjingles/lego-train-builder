@@ -3,10 +3,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Canvas, ROUTE_COLORS } from './components/Canvas'
 import type { CanvasHandle } from './components/Canvas'
 import { PieceIcon } from './components/TrackPiece'
-import { PIECES, PIECE_ORDER, STUD_CM } from './lib/geometry'
+import { PIECES, PIECE_ORDER, STUD_CM, pathPoints, ptsToD, toWorld } from './lib/geometry'
 import type { PieceType } from './lib/geometry'
 import {
-  attachPiece, autoClose, buildGraph, connWorld, countPieces, findRoutes, key, movesToPieces, nextEnd, outsideRoom, trackLengthCm,
+  attachPiece, autoClose, bounds, buildGraph, connWorld, countPieces, findRoutes, key, movesToPieces, nextEnd, outsideRoom, trackLengthCm,
 } from './lib/layout'
 import type { EndRef, Piece, WorldConn } from './lib/layout'
 import { FLOORS, defaultLayout, useEditor } from './lib/store'
@@ -354,10 +354,11 @@ export default function App() {
               </div>
               <h3>Strecke aus Katalog bauen</h3>
               <p className="hint small">Berechnet Vorschläge, die nur Teile aus deinem Bestand nutzen und in den Raum passen.</p>
-              <button className="btn primary" onClick={() => { setPlans(generatePlans(inv, roomW, roomH)); setGhost(null) }}>🪄 Vorschläge berechnen</button>
+              <button className="btn primary" disabled={busy} onClick={() => { setBusy(true); setGhost(null); setTimeout(() => { setPlans(generatePlans(inv, roomW, roomH)); setBusy(false) }, 30) }}>🪄 {busy ? 'Berechne …' : 'Vorschläge berechnen'}</button>
               {plans?.reason && <p className="hint missing">{plans.reason}</p>}
               {plans?.plans.map((pl) => (
                 <div key={pl.id} className={`route${ghost?.label === pl.name ? ' on' : ''}`} onClick={() => { setGhost({ pieces: pl.pieces, endKey: '', replace: true, label: pl.name }); setTimeout(() => canvas.current?.fit(), 30) }}>
+                  <PlanThumb pieces={pl.pieces} />
                   <div style={{ flex: 1 }}>
                     <b>{pl.name}</b>
                     <div className="small">{pl.desc}</div>
@@ -526,6 +527,21 @@ export default function App() {
 
       {toast && <div className="toast">{toast}</div>}
     </>
+  )
+}
+
+function PlanThumb({ pieces }: { pieces: Piece[] }) {
+  const b = bounds(pieces)
+  const pad = 8
+  const vb = `${b.minX - pad} ${b.minY - pad} ${b.maxX - b.minX + 2 * pad} ${b.maxY - b.minY + 2 * pad}`
+  const d = pieces
+    .flatMap((p) => PIECES[p.type].paths.map((_, i) => ptsToD(pathPoints(p.type, i).pts.map((q) => toWorld(p, q)))))
+    .join('')
+  return (
+    <svg viewBox={vb} className="plan-thumb" preserveAspectRatio="xMidYMid meet">
+      <path d={d} fill="none" stroke="#55585a" strokeWidth={8} />
+      <path d={d} fill="none" stroke="#c9cdd1" strokeWidth={1.5} />
+    </svg>
   )
 }
 

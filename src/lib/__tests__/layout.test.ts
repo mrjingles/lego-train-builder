@@ -67,7 +67,7 @@ describe('generator', () => {
   it('builds closed proposals from inventory', () => {
     const inv = { ...emptyInventory(), straight: 30, curve: 24, switchL: 2, switchR: 2 }
     const { plans } = generatePlans(inv, 400 / 0.8, 300 / 0.8)
-    expect(plans.map((p) => p.id)).toEqual(['oval', 'passing', 'yard'])
+    expect(plans.map((p) => p.id)).toEqual(['oval', 'passing', 'yard', 'double'])
     for (const p of plans) {
       const used = p.used
       expect(used.straight).toBeLessThanOrEqual(30)

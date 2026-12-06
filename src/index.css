@@ -88,3 +88,4 @@ label.chk{display:flex;align-items:center;gap:8px;font-size:13px;margin:8px 0}
   .sel-pop{bottom:calc(48vh + 10px)}
 }
 @media print{.float,.toolbar,.zoom,.status,.sel-pop{display:none}}
+.plan-thumb{width:96px;height:64px;flex:none;background:#f1f3f4;border-radius:8px}
