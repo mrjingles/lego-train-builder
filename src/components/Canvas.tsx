@@ -23,6 +23,7 @@ type Props = {
   ghost: Piece[]
   onToggleSwitch: (id: string) => void
   moveAll?: boolean
+  dimPieces?: boolean
   onBusy?: (busy: boolean) => void
 }
 
@@ -32,7 +33,7 @@ type Drag =
   | null
 
 export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
-  { ed, graph, outside, routes, showRoutes, highlightRoute, ghost, onToggleSwitch, moveAll, onBusy },
+  { ed, graph, outside, routes, showRoutes, highlightRoute, ghost, onToggleSwitch, moveAll, onBusy, dimPieces },
   ref,
 ) {
   const svgRef = useRef<SVGSVGElement>(null)
@@ -227,7 +228,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
         </text>
       </g>
 
-      <g>
+      <g opacity={dimPieces ? 0.15 : 1}>
         {layout.pieces.map((p) => (
           <g
             key={p.id}

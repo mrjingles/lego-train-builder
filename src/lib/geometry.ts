@@ -101,7 +101,10 @@ function switchDef(type: 'switchL' | 'switchR'): PieceDef {
   const sg = type === 'switchR' ? 1 : -1
   const curveDy = R40 * (1 - Math.cos(rad(CURVE_DEG)))
   const dy = PARALLEL_SPACING - curveDy
-  const div: Seg[] = [{ kind: 'bezier', dx: 32, dy: sg * dy, dh: sg * CURVE_DEG }]
+  // switch + counter-curve occupies 48 × 16 studs (= 3 straights long, like the 7996 crossover),
+  // so passing loops line up with whole straights.
+  const dx = 48 - R40 * Math.sin(rad(CURVE_DEG))
+  const div: Seg[] = [{ kind: 'bezier', dx, dy: sg * dy, dh: sg * CURVE_DEG }]
   return {
     type,
     name: type === 'switchR' ? 'Weiche rechts' : 'Weiche links',
@@ -109,7 +112,7 @@ function switchDef(type: 'switchL' | 'switchR'): PieceDef {
     connectors: [
       { x: 0, y: 0, a: 180 },
       { x: 32, y: 0, a: 0 },
-      { x: 32, y: sg * dy, a: norm(sg * CURVE_DEG) },
+      { x: dx, y: sg * dy, a: norm(sg * CURVE_DEG) },
     ],
     paths: [
       { from: 0, to: 1, segs: [{ kind: 'line', len: 32 }] },

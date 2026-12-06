@@ -60,3 +60,21 @@ describe('switch geometry (from photos)', () => {
     expect(connWorld(x, 3).y).toBeCloseTo(16)
   })
 })
+
+import { generatePlans } from '../generator'
+import { emptyInventory } from '../layout'
+describe('generator', () => {
+  it('builds closed proposals from inventory', () => {
+    const inv = { ...emptyInventory(), straight: 30, curve: 24, switchL: 2, switchR: 2 }
+    const { plans } = generatePlans(inv, 400 / 0.8, 300 / 0.8)
+    expect(plans.map((p) => p.id)).toEqual(['oval', 'passing', 'yard'])
+    for (const p of plans) {
+      const used = p.used
+      expect(used.straight).toBeLessThanOrEqual(30)
+      expect(used.curve).toBeLessThanOrEqual(24)
+    }
+  })
+  it('explains when curves are missing', () => {
+    expect(generatePlans({ ...emptyInventory(), straight: 10, curve: 8 }, 300, 300).reason).toMatch(/16 Kurven/)
+  })
+})

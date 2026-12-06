@@ -11,6 +11,8 @@ import {
 import type { EndRef, Piece, WorldConn } from './lib/layout'
 import { FLOORS, defaultLayout, useEditor } from './lib/store'
 import type { Floor } from './lib/store'
+import { generatePlans } from './lib/generator'
+import type { Plan } from './lib/generator'
 import { exportPng, openFile, partsTable, printLayout, saveFile } from './lib/exporter'
 import { FloorPatterns } from './components/FloorPatterns'
 
@@ -39,7 +41,8 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null)
   const [showRoutes, setShowRoutes] = useState(true)
   const [hlRoute, setHlRoute] = useState<number | null>(null)
-  const [ghost, setGhost] = useState<{ pieces: Piece[]; endKey: string } | null>(null)
+  const [ghost, setGhost] = useState<{ pieces: Piece[]; endKey: string; replace?: boolean; label?: string } | null>(null)
+  const [plans, setPlans] = useState<{ plans: Plan[]; reason?: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const lastPlaced = useRef<LastPlaced | null>(null)
   const [moveAll, setMoveAll] = useState(false)
@@ -201,10 +204,12 @@ export default function App() {
   const acceptGhost = () => {
     if (!ghost) return
     const add = ghost.pieces
-    commit((l) => ({ ...l, pieces: [...l.pieces, ...add] }))
+    const replace = ghost.replace
+    commit((l) => ({ ...l, pieces: replace ? add : [...l.pieces, ...add] }))
     setGhost(null)
+    setPlans(null)
     ed.setActiveEnd(null)
-    flash(`${add.length} Teile eingefügt`)
+    flash(replace ? 'Strecke übernommen. Strg+Z holt die alte zurück.' : `${add.length} Teile eingefügt`)
   }
 
   const applyRoute = (i: number) => {
@@ -273,6 +278,7 @@ export default function App() {
         showRoutes={showRoutes && (tab === 'routes' || hlRoute != null)}
         highlightRoute={hlRoute}
         ghost={ghost?.pieces ?? []}
+        dimPieces={!!ghost?.replace}
         onToggleSwitch={toggleSwitch}
         moveAll={moveAll}
         onBusy={setCanvasBusy}
@@ -337,6 +343,19 @@ export default function App() {
                 <button className="btn" onClick={flipLast} title="Taste Tab">⇄ Andersherum</button>
                 <button className="btn" onClick={runAutoClose} disabled={busy}>✨ {busy ? 'Suche …' : 'Auto-Schließen'}</button>
               </div>
+              <h3>Strecke aus Katalog bauen</h3>
+              <p className="hint small">Berechnet Vorschläge, die nur Teile aus deinem Bestand nutzen und in den Raum passen.</p>
+              <button className="btn primary" onClick={() => { setPlans(generatePlans(inv, roomW, roomH)); setGhost(null) }}>🪄 Vorschläge berechnen</button>
+              {plans?.reason && <p className="hint missing">{plans.reason}</p>}
+              {plans?.plans.map((pl) => (
+                <div key={pl.id} className={`route${ghost?.label === pl.name ? ' on' : ''}`} onClick={() => { setGhost({ pieces: pl.pieces, endKey: '', replace: true, label: pl.name }); setTimeout(() => canvas.current?.fit(), 30) }}>
+                  <div style={{ flex: 1 }}>
+                    <b>{pl.name}</b>
+                    <div className="small">{pl.desc}</div>
+                    <div className="small">{pl.pieces.length} Teile: {pl.used.straight} Geraden, {pl.used.curve} Kurven{pl.used.switchL + pl.used.switchR ? `, ${pl.used.switchL + pl.used.switchR} Weichen` : ''} · {pl.widthCm} × {pl.depthCm} cm</div>
+                  </div>
+                </div>
+              ))}
               <h3>Bedienung</h3>
               <p className="hint small">
                 Teile ziehen zum Verschieben, beim Loslassen rasten sie ein. Mit gedrückter Umschalttaste ziehst du den ganzen verbundenen Abschnitt.
@@ -482,7 +501,7 @@ export default function App() {
 
       {ghost && (
         <div className="ghost-bar card">
-          Vorschlag: {ghost.pieces.length} Teile ({ghost.pieces.filter((p) => p.type === 'straight').length} Geraden, {ghost.pieces.filter((p) => p.type === 'curve').length} Kurven)
+          {ghost.label ? <>{ghost.label}: {ghost.pieces.length} Teile{layout.pieces.length ? ', ersetzt die aktuelle Strecke' : ''}</> : <>Vorschlag: {ghost.pieces.length} Teile ({ghost.pieces.filter((p) => p.type === 'straight').length} Geraden, {ghost.pieces.filter((p) => p.type === 'curve').length} Kurven)</>}
           <button className="btn primary" onClick={acceptGhost}>Übernehmen</button>
           <button className="btn" onClick={() => setGhost(null)}>Verwerfen</button>
         </div>

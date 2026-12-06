@@ -9,6 +9,7 @@ Web-App zum Planen von LEGO® City Zugstrecken (2D-Draufsicht).
 - Katalog mit Bestand, „frei“-Anzeige und Einkaufsliste
 - Weichen per Klick umschalten, alle Routen (Rundkurse, Stumpfgleise) farbig
 - Auto-Schließen: findet die kürzeste Verbindung aus Geraden und Kurven
+- Strecke aus Katalog bauen: Vorschläge (Rundkurs, Ausweichgleis, Abstellgleise) nur mit Teilen aus dem Bestand, passend zum Raum
 - Raum/Tisch mit Größe und Untergrund (Parkett, Teppich, Fliesen …)
 - Export als PNG, Bauplan drucken/PDF, Speichern/Öffnen als Datei, Autosave im Browser
 

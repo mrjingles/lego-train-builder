@@ -212,7 +212,15 @@ export function findRoutes(pieces: Piece[], g: Graph): { routes: Route[]; trunca
     // dead-end path: keep only if not contained in another route
     return !routes.some((_o, j) => j !== i && sets[j].size > sets[i].size && [...sets[i]].every((k) => sets[j].has(k)))
   })
-  // merge dead-end paths that are reverse of each other (same set) -> already by key
+  // one entry per dead end: keep the shortest way into each siding
+  const byEnd = new Map<string, Route>()
+  for (const r of routes.filter((x) => !x.loop)) {
+    const last = r.steps[r.steps.length - 1]
+    const k = `${last.pieceId}:${last.exit}`
+    const cur = byEnd.get(k)
+    if (!cur || r.steps.length < cur.steps.length) byEnd.set(k, r)
+  }
+  routes = [...routes.filter((x) => x.loop), ...byEnd.values()]
   routes.sort((a, b) => Number(b.loop) - Number(a.loop) || b.lengthCm - a.lengthCm)
   return { routes, truncated }
 }
