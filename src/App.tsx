@@ -201,6 +201,15 @@ export default function App() {
     }, 30)
   }, [graph, activeEnd, settings.onlyInventory, inv, used, flash, layout.pieces, roomW, roomH])
 
+  const clearAll = () => {
+    if (!layout.pieces.length) return
+    commit((l) => ({ ...l, pieces: [] }))
+    ed.setActiveEnd(null)
+    ed.setSelected(null)
+    setGhost(null)
+    flash('Strecke geleert. Strg+Z oder ↶ holt sie zurück.')
+  }
+
   const acceptGhost = () => {
     if (!ghost) return
     const add = ghost.pieces
@@ -466,12 +475,13 @@ export default function App() {
 
       <div className="toolbar card">
         <button className={`icon-btn${moveAll ? ' on' : ''}`} title="Ganze Strecke verschieben: jedes gezogene Teil nimmt alle Teile mit" onClick={() => setMoveAll((v) => !v)}>✥</button>
+        <button className="icon-btn" title="Strecke leeren (Strg+Z holt sie zurück)" disabled={!layout.pieces.length} onClick={clearAll}>🗑</button>
         <button className="icon-btn" title="Rückgängig (Strg+Z)" disabled={!ed.canUndo} onClick={ed.undo}>↶</button>
         <button className="icon-btn" title="Wiederholen (Strg+Y)" disabled={!ed.canRedo} onClick={ed.redo}>↷</button>
         <button className="icon-btn" title="Menü" onClick={() => setMenu((m) => !m)}>⋮</button>
         {menu && (
           <div className="menu card" onClick={() => setMenu(false)}>
-            <button onClick={() => { if (!layout.pieces.length || confirm('Neue Strecke anlegen? Die aktuelle wird verworfen, wenn du sie nicht gespeichert hast.')) { commit(() => ({ ...defaultLayout(), room: layout.room })); ed.setActiveEnd(null) } }}>📄 Neue Strecke</button>
+            <button onClick={clearAll}>🗑 Strecke leeren</button>
             <button onClick={() => openFile().then((l) => { commit(() => ({ ...defaultLayout(), ...l })); ed.setActiveEnd(null); setTimeout(() => canvas.current?.fit(), 50) }).catch((e) => flash(String(e.message ?? e)))}>📂 Datei öffnen …</button>
             <button onClick={() => saveFile(layout)}>💾 Als Datei speichern</button>
             <hr />
