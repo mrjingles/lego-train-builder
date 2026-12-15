@@ -25,6 +25,7 @@ type Props = {
   moveAll?: boolean
   dimPieces?: boolean
   onBusy?: (busy: boolean) => void
+  routeColors?: string[]
 }
 
 type Drag =
@@ -33,7 +34,7 @@ type Drag =
   | null
 
 export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
-  { ed, graph, outside, routes, showRoutes, highlightRoute, ghost, onToggleSwitch, moveAll, onBusy, dimPieces },
+  { ed, graph, outside, routes, showRoutes, highlightRoute, ghost, onToggleSwitch, moveAll, onBusy, dimPieces, routeColors = ROUTE_COLORS },
   ref,
 ) {
   const svgRef = useRef<SVGSVGElement>(null)
@@ -215,11 +216,11 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
     >
       <style>{TRACK_CSS}</style>
       <FloorPatterns />
-      <rect x={-100000} y={-100000} width={200000} height={200000} fill="#e8eaed" />
+      <rect x={-100000} y={-100000} width={200000} height={200000} style={{ fill: 'var(--canvas-bg, #e8eaed)' }} />
       <GridLines cam={cam} size={size} />
       <g className="room">
         <rect x={0} y={0} width={roomW} height={roomH} fill={`url(#floor-${layout.room.floor})`} />
-        <rect x={0} y={0} width={roomW} height={roomH} fill="none" stroke="#3c4043" strokeWidth={Math.max(0.5, 2 / cam.z)} />
+        <rect x={0} y={0} width={roomW} height={roomH} fill="none" style={{ stroke: 'var(--room-line, #3c4043)' }} strokeWidth={Math.max(0.5, 2 / cam.z)} />
         <text x={roomW / 2} y={-6 / Math.min(1, cam.z) - 2} className="room-label" fontSize={Math.max(4, 13 / cam.z)} textAnchor="middle">
           {layout.room.widthCm} cm
         </text>
@@ -266,7 +267,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(
                 key={r.key}
                 d={ptsToD(off ? shift(pts, off) : pts)}
                 fill="none"
-                stroke={ROUTE_COLORS[i % ROUTE_COLORS.length]}
+                stroke={routeColors[i % routeColors.length]}
                 strokeWidth={routeIdx != null ? 2.2 : 1.1}
                 strokeLinejoin="round"
                 strokeLinecap="round"
@@ -351,5 +352,5 @@ function GridLines({ cam, size }: { cam: Camera; size: { w: number; h: number } 
   let d = ''
   for (let x = x0; x <= x1; x += step) d += `M${x} ${y0}V${y1}`
   for (let y = y0; y <= y1; y += step) d += `M${x0} ${y}H${x1}`
-  return <path d={d} stroke="#d2d5da" strokeWidth={1 / cam.z} pointerEvents="none" />
+  return <path d={d} style={{ stroke: 'var(--grid, #d2d5da)' }} strokeWidth={1 / cam.z} pointerEvents="none" />
 }
