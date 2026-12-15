@@ -1,6 +1,7 @@
 import type React from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Canvas, ROUTE_COLORS } from './components/Canvas'
+import { Canvas } from './components/Canvas'
+import { THEMES, themeById, type ThemeId } from './lib/themes'
 import type { CanvasHandle } from './components/Canvas'
 import { PieceIcon } from './components/TrackPiece'
 import { PIECES, PIECE_ORDER, STUD_CM, pathPoints, ptsToD, toWorld } from './lib/geometry'
@@ -47,6 +48,22 @@ export default function App() {
   const lastPlaced = useRef<LastPlaced | null>(null)
   const [moveAll, setMoveAll] = useState(false)
   const [canvasBusy, setCanvasBusy] = useState(false)
+  const [themeId, setThemeId] = useState<ThemeId>(() => {
+    try {
+      return themeById(localStorage.getItem('ltb.theme')).id
+    } catch {
+      return 'standard'
+    }
+  })
+  const theme = themeById(themeId)
+  useEffect(() => {
+    document.documentElement.dataset.theme = themeId
+    try {
+      localStorage.setItem('ltb.theme', themeId)
+    } catch {
+      /* ignore */
+    }
+  }, [themeId])
   const [seeThrough, setSeeThrough] = useState(() => localStorage.getItem('ltb.see') === '1')
   const [panelPos, setPanelPos] = useState<{ x: number; y: number } | null>(() => {
     try {
@@ -291,6 +308,7 @@ export default function App() {
         onToggleSwitch={toggleSwitch}
         moveAll={moveAll}
         onBusy={setCanvasBusy}
+        routeColors={theme.routeColors}
       />
       {moveAll && <div className="mode-pill card">✥ Ganze Strecke verschieben ist an: zieh ein Teil <button className="btn" onClick={() => setMoveAll(false)}>Fertig</button></div>}
 
@@ -434,7 +452,7 @@ export default function App() {
               {!routeInfo.routes.length && <p className="hint">Noch keine Strecke. Bau ein paar Teile, dann siehst du hier alle möglichen Fahrwege.</p>}
               {routeInfo.routes.map((r, i) => (
                 <div key={r.key} className={`route${hlRoute === i ? ' on' : ''}`} onClick={() => applyRoute(i)}>
-                  <span className="swatch" style={{ background: ROUTE_COLORS[i % ROUTE_COLORS.length] }} />
+                  <span className="swatch" style={{ background: theme.routeColors[i % theme.routeColors.length] }} />
                   <div style={{ flex: 1 }}>
                     <b>Route {i + 1}</b> · {r.loop ? 'Rundkurs' : 'endet (Stumpfgleis)'}
                     <div className="small">{r.steps.length} Teile · {(r.lengthCm / 100).toFixed(2)} m · {Object.keys(r.switchStates).length} Weichen</div>
@@ -488,6 +506,15 @@ export default function App() {
             <hr />
             <button onClick={() => exportPng(canvas.current!.svg()!, layout)}>🖼️ Als Bild (PNG) exportieren</button>
             <button onClick={() => printLayout(canvas.current!.svg()!, layout, inv)}>🖨️ Bauplan drucken / PDF</button>
+            <hr />
+            <div className="menu-label">🎨 Farbschema</div>
+            {THEMES.map((t) => (
+              <button key={t.id} className={t.id === themeId ? 'on' : ''} onClick={() => setThemeId(t.id)}>
+                <span className="theme-dots">{t.swatches.map((c) => <span key={c} style={{ background: c }} />)}</span>
+                {t.name}
+                {t.id === themeId && <span className="check">✓</span>}
+              </button>
+            ))}
             <hr />
             <button onClick={() => { const l = demoLayout(); commit((x) => ({ ...x, pieces: l })); setTimeout(() => canvas.current?.fit(), 50) }}>🚂 Beispielstrecke laden</button>
           </div>

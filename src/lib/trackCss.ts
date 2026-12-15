@@ -5,15 +5,15 @@ export const TRACK_CSS = `
 .trk-rail{fill:none;stroke:#c9cdd1;stroke-width:0.9}
 .trk-inactive .trk-rail{stroke:#8d9195}
 .trk-inactive .trk-base{stroke:#6a6d70}
-.trk-sel{fill:none;stroke:#1a73e8;stroke-width:11;stroke-linecap:round;opacity:.85}
+.trk-sel{fill:none;stroke:var(--accent,#1a73e8);stroke-width:11;stroke-linecap:round;opacity:.85}
 .trk-warn{fill:none;stroke:#f9ab00;stroke-width:11;stroke-linecap:round;opacity:.8}
 .end circle{fill:#d93025;stroke:#fff;stroke-width:0.6;cursor:pointer}
-.end.active circle{fill:#1a73e8}
+.end.active circle{fill:var(--accent,#1a73e8)}
 .end-arrow{fill:none;stroke:#fff;stroke-linecap:round;stroke-linejoin:round}
 .gap{stroke:#d93025;stroke-dasharray:2 1.5}
 .lever{cursor:pointer}
-.lever-bg{fill:#fff;stroke:#1a73e8;stroke-width:.8}
+.lever-bg{fill:#fff;stroke:var(--accent,#1a73e8);stroke-width:.8}
 .lever-bg.div{fill:#fce8b2;stroke:#e37400}
 .lever text{fill:#202124;font-family:system-ui,sans-serif;font-weight:700;pointer-events:none}
-.room-label{fill:#5f6368;font-family:system-ui,sans-serif}
+.room-label{fill:var(--room-label,#5f6368);font-family:system-ui,sans-serif}
 `
