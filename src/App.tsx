@@ -2,20 +2,24 @@ import type React from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Canvas } from './components/Canvas'
 import { THEMES, themeById, type ThemeId } from './lib/themes'
-import type { CanvasHandle } from './components/Canvas'
+import type { CanvasHandle, Insets } from './components/Canvas'
 import { PieceIcon } from './components/TrackPiece'
-import { PIECES, PIECE_ORDER, STUD_CM, pathPoints, ptsToD, toWorld } from './lib/geometry'
+import { PIECES, PIECE_ORDER, STUD_CM } from './lib/geometry'
 import type { PieceType } from './lib/geometry'
 import {
-  attachPiece, autoClose, bounds, buildGraph, connWorld, countPieces, findRoutes, key, movesToPieces, nextEnd, outsideRoom, trackLengthCm,
+  attachPiece, autoClose, buildGraph, centerInRoom, connWorld, countPieces, findRoutes, flipPiece, key, movesToPieces, nextEnd, outsideRoom,
+  overlappingPieces, rotateSection, trackLengthCm,
 } from './lib/layout'
 import type { EndRef, Piece, WorldConn } from './lib/layout'
-import { FLOORS, defaultLayout, useEditor } from './lib/store'
+import { FLOORS, ROOM_MAX, ROOM_MIN, useEditor } from './lib/store'
 import type { Floor } from './lib/store'
 import { generatePlans } from './lib/generator'
 import type { Plan } from './lib/generator'
 import { exportPng, openFile, partsTable, printLayout, saveFile } from './lib/exporter'
 import { FloorPatterns } from './components/FloorPatterns'
+import { NumberField } from './components/NumberField'
+import { PlanThumb } from './components/PlanThumb'
+import { TracksDialog } from './components/TracksDialog'
 
 type Tab = 'build' | 'catalog' | 'routes' | 'room'
 
@@ -30,7 +34,20 @@ const PALETTE: PaletteItem[] = [
   { type: 'crossing', ci: 0, label: 'Kreuzung 90°', kbd: '7' },
 ]
 
-type LastPlaced = { id: string; end: WorldConn; ci: number; type: PieceType }
+/** Same breakpoint as in index.css */
+const PHONE = '(max-width: 700px)'
+
+/** How much of the screen the panels cover, so the track can be kept in the free part. */
+function getInsets(): Insets {
+  const rect = (sel: string) => document.querySelector(sel)?.getBoundingClientRect()
+  const side = rect('.side')
+  if (window.matchMedia(PHONE).matches)
+    return { l: 0, r: 0, t: rect('.status')?.bottom ?? 100, b: window.innerHeight - ((rect('.sel-pop, .ghost-bar') ?? side)?.top ?? window.innerHeight) }
+  const docked = side && side.left < 40 && side.height > 120
+  return { l: docked ? side.right : 0, r: 60, t: docked ? 60 : 120, b: 50 }
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 export default function App() {
   const ed = useEditor()
@@ -42,10 +59,10 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null)
   const [showRoutes, setShowRoutes] = useState(true)
   const [hlRoute, setHlRoute] = useState<number | null>(null)
-  const [ghost, setGhost] = useState<{ pieces: Piece[]; endKey: string; replace?: boolean; label?: string } | null>(null)
+  const [ghost, setGhost] = useState<{ pieces: Piece[]; replace?: boolean; center?: boolean; label?: string } | null>(null)
   const [plans, setPlans] = useState<{ plans: Plan[]; reason?: string } | null>(null)
   const [busy, setBusy] = useState(false)
-  const lastPlaced = useRef<LastPlaced | null>(null)
+  const [tracksOpen, setTracksOpen] = useState(false)
   const [moveAll, setMoveAll] = useState(false)
   const [canvasBusy, setCanvasBusy] = useState(false)
   const [themeId, setThemeId] = useState<ThemeId>(() => {
@@ -103,20 +120,24 @@ export default function App() {
   const roomH = layout.room.depthCm / STUD_CM
   const outside = useMemo(() => outsideRoom(layout.pieces, roomW, roomH), [layout.pieces, roomW, roomH])
   const routeInfo = useMemo(() => (tab === 'routes' || showRoutes ? findRoutes(layout.pieces, graph) : { routes: [], truncated: false }), [layout.pieces, graph, tab, showRoutes])
+  const overlap = useMemo(() => overlappingPieces(layout.pieces, graph), [layout.pieces, graph])
   const used = useMemo(() => countPieces(layout.pieces), [layout.pieces])
   const inv = settings.inventory
 
+  const toastTimer = useRef(0)
   const flash = useCallback((m: string) => {
     setToast(m)
-    window.clearTimeout((flash as unknown as { t?: number }).t)
-    ;(flash as unknown as { t?: number }).t = window.setTimeout(() => setToast(null), 2800)
+    window.clearTimeout(toastTimer.current)
+    toastTimer.current = window.setTimeout(() => setToast(null), 3200)
   }, [])
+  const fitSoon = () => window.setTimeout(() => canvas.current?.fit(), 50)
 
-  // keep active end valid
+  // Where the next piece goes: the chosen end, or else the newest open one
   const activeEnd: EndRef | null = useMemo(() => {
     const a = ed.activeEnd
     if (a && graph.byId.has(a.pieceId) && !graph.partner.has(key(a))) return a
-    return null
+    const o = graph.open.at(-1)
+    return o ? { pieceId: o.pieceId, ci: o.ci } : null
   }, [ed.activeEnd, graph])
 
   const place = useCallback(
@@ -131,10 +152,6 @@ export default function App() {
       if (activeEnd) {
         end = connWorld(graph.byId.get(activeEnd.pieceId)!, activeEnd.ci)
         piece = attachPiece(type, ci, end)
-      } else if (graph.open.length) {
-        const o = graph.open[graph.open.length - 1]
-        end = o
-        piece = attachPiece(type, ci, end)
       } else if (!layout.pieces.length) {
         end = { pieceId: '', ci: 0, x: roomW / 2 - 16, y: roomH - 30, a: 0 }
         piece = attachPiece(type, ci, end)
@@ -145,43 +162,43 @@ export default function App() {
       }
       const pieces = [...layout.pieces, piece]
       commit((l) => ({ ...l, pieces }))
-      lastPlaced.current = { id: piece.id, end, ci, type }
-      ed.setActiveEnd(nextEnd(piece, ci, buildGraph(pieces)))
+      const g = buildGraph(pieces)
+      const next = nextEnd(piece, ci, g)
+      ed.setActiveEnd(next)
+      if (next) canvas.current?.reveal(connWorld(piece, next.ci))
+      else if (!g.open.length) flash('Geschlossen! Die Strecke hat keine offenen Enden mehr.')
       ed.setSelected(null)
     },
     [activeEnd, graph, layout.pieces, commit, ed, roomW, roomH, settings.onlyInventory, used, inv, flash],
   )
 
-  const flipLast = useCallback(() => {
-    const lp = lastPlaced.current
-    if (!lp || layout.pieces[layout.pieces.length - 1]?.id !== lp.id) {
-      flash('Andersherum geht nur direkt nach dem Anbauen')
+  /** Piece that flip and "delete last" act on when nothing is selected. */
+  const currentId = ed.selected ?? activeEnd?.pieceId ?? layout.pieces.at(-1)?.id
+
+  const flip = useCallback(() => {
+    if (!currentId) return
+    const pieces = flipPiece(layout.pieces, graph, currentId)
+    if (!pieces) {
+      flash('Eine Gerade sieht andersherum gleich aus')
       return
     }
-    const n = PIECES[lp.type].connectors.length
-    const ci = (lp.ci + 1) % n
-    const p = { ...attachPiece(lp.type, ci, lp.end), id: lp.id }
-    const pieces = layout.pieces.map((x) => (x.id === lp.id ? p : x))
     commit((l) => ({ ...l, pieces }))
-    lastPlaced.current = { ...lp, ci }
-    ed.setActiveEnd(nextEnd(p, ci, buildGraph(pieces)))
-  }, [layout.pieces, commit, ed, flash])
+  }, [currentId, layout.pieces, graph, commit, flash])
 
   const removePiece = useCallback(
     (id: string) => {
       const p = graph.byId.get(id)
       if (!p) return
       // continue building from the neighbour
-      let back: EndRef | null = null
-      PIECES[p.type].connectors.forEach((_, ci) => {
-        const pr = graph.partner.get(key({ pieceId: id, ci }))
-        if (pr && !back) back = pr
-      })
+      const order = (e: EndRef) => layout.pieces.findIndex((x) => x.id === e.pieceId)
+      const back = PIECES[p.type].connectors
+        .flatMap((_, ci) => graph.partner.get(key({ pieceId: id, ci })) ?? [])
+        .reduce<EndRef | null>((a, b) => (a && order(a) > order(b) ? a : b), null)
       commit((l) => ({ ...l, pieces: l.pieces.filter((x) => x.id !== id) }))
       ed.setActiveEnd(back)
       ed.setSelected(null)
     },
-    [graph, commit, ed],
+    [graph, layout.pieces, commit, ed],
   )
 
   const toggleSwitch = useCallback(
@@ -194,8 +211,9 @@ export default function App() {
 
   const rotateSel = useCallback(() => {
     if (!ed.selected) return
-    commit((l) => ({ ...l, pieces: l.pieces.map((p) => (p.id === ed.selected ? { ...p, rot: (p.rot + 22.5) % 360 } : p)) }))
-  }, [ed.selected, commit])
+    const pieces = rotateSection(layout.pieces, graph, ed.selected)
+    commit((l) => ({ ...l, pieces }))
+  }, [ed.selected, layout.pieces, graph, commit])
 
   const runAutoClose = useCallback(() => {
     const open = graph.open
@@ -205,16 +223,26 @@ export default function App() {
     }
     const from = activeEnd ? connWorld(graph.byId.get(activeEnd.pieceId)!, activeEnd.ci) : open[0]
     const targets = open.filter((o) => !(o.pieceId === from.pieceId && o.ci === from.ci))
-    const avail = settings.onlyInventory ? { straight: Math.max(0, inv.straight - used.straight), curve: Math.max(0, inv.curve - used.curve) } : null
+    // best first: owned parts inside the room, then parts to buy, then outside the room
+    const free = { straight: Math.max(0, inv.straight - used.straight), curve: Math.max(0, inv.curve - used.curve) }
+    const parts = settings.onlyInventory ? [free] : [free, null]
+    const room = { w: roomW, h: roomH }
+    const tries = [room, null].flatMap((area) => parts.map((avail) => ({ avail, area })))
     setBusy(true)
     setTimeout(() => {
-      const res = autoClose(from, targets, avail, layout.pieces, { w: roomW, h: roomH }) ?? autoClose(from, targets, avail, layout.pieces, null)
+      let res: ReturnType<typeof autoClose> = null
+      for (const t of tries) if ((res ??= autoClose(from, targets, t.avail, layout.pieces, t.area))) break
       setBusy(false)
       if (!res) {
-        flash('Keine Verbindung mit Geraden und Kurven gefunden')
+        flash(settings.onlyInventory ? 'Mit deinem restlichen Bestand gibt es keine Verbindung' : 'Von hier aus gibt es keine passende Verbindung. Probier ein anderes Ende.')
         return
       }
-      setGhost({ pieces: movesToPieces(from, res.moves), endKey: key(from) })
+      const add = movesToPieces(from, res.moves)
+      const all = [...layout.pieces, ...add]
+      // sticks out here, but would fit if the whole track moved to the middle
+      const center = outsideRoom(all, roomW, roomH).size > 0 && outsideRoom(centerInRoom(all, roomW, roomH), roomW, roomH).size === 0
+      setGhost({ pieces: add, center })
+      fitSoon()
     }, 30)
   }, [graph, activeEnd, settings.onlyInventory, inv, used, flash, layout.pieces, roomW, roomH])
 
@@ -224,19 +252,59 @@ export default function App() {
     ed.setActiveEnd(null)
     ed.setSelected(null)
     setGhost(null)
-    flash('Strecke geleert. Strg+Z oder ↶ holt sie zurück.')
+    flash('Strecke geleert. ↶ holt sie zurück.')
   }
 
   const acceptGhost = () => {
     if (!ghost) return
     const add = ghost.pieces
-    const replace = ghost.replace
-    commit((l) => ({ ...l, pieces: replace ? add : [...l.pieces, ...add] }))
+    const { replace, center } = ghost
+    commit((l) => {
+      const pieces = replace ? add : [...l.pieces, ...add]
+      return { ...l, pieces: center ? centerInRoom(pieces, roomW, roomH) : pieces }
+    })
     setGhost(null)
     setPlans(null)
     ed.setActiveEnd(null)
-    flash(replace ? 'Strecke übernommen. Strg+Z holt die alte zurück.' : `${add.length} Teile eingefügt`)
+    flash(replace ? 'Strecke übernommen. ↶ holt die alte zurück.' : `${plural(add.length, 'Teil', 'Teile')} eingefügt`)
+    fitSoon()
   }
+
+  const showPlans = () => {
+    setTab('build')
+    setCollapsed(false)
+    setBusy(true)
+    setGhost(null)
+    setTimeout(() => {
+      setPlans(generatePlans(inv, roomW, roomH))
+      setBusy(false)
+      document.querySelector('.plans')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }, 30)
+  }
+
+  const loadDemo = () => {
+    const pieces = centerInRoom(demoLayout(), roomW, roomH)
+    commit((l) => ({ ...l, pieces }))
+    ed.setActiveEnd(null)
+    fitSoon()
+  }
+
+  const importFile = () => {
+    setTracksOpen(false)
+    openFile().then(ed.createDoc, (e: Error) => flash(e.message))
+  }
+
+  const tryExport = (p: Promise<unknown>) => p.catch((e: Error) => flash(e.message))
+  const print = () => {
+    if (!printLayout(canvas.current!.svg()!, layout, inv)) flash('Drucken ist hier blockiert. Nimm stattdessen den Bild-Export.')
+  }
+
+  // on a phone the action bar opens over the track: keep the tapped piece in view
+  useEffect(() => {
+    const p = ed.selected ? graph.byId.get(ed.selected) : null
+    if (p && window.matchMedia(PHONE).matches) canvas.current?.reveal(connWorld(p, 0))
+    // only when the selection changes, not while the piece is being dragged
+  }, [ed.selected]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const applyRoute = (i: number) => {
     if (hlRoute === i) {
@@ -251,12 +319,17 @@ export default function App() {
       commit((l) => ({ ...l, pieces: l.pieces.map((p) => (p.id in st ? { ...p, state: st[p.id] } : p)) }))
   }
 
-  useEffect(() => setHlRoute(null), [layout.pieces.length])
+  useEffect(() => {
+    setHlRoute(null)
+    setGhost(null)
+  }, [layout.pieces.length, ed.docId])
+  useEffect(() => setPlans(null), [inv, roomW, roomH])
 
   // keyboard
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).tagName === 'INPUT') return
+      const target = e.target as HTMLElement
+      if (target.tagName === 'INPUT' || tracksOpen) return
       const mod = e.ctrlKey || e.metaKey
       if (mod && e.key.toLowerCase() === 'z') {
         e.preventDefault()
@@ -273,16 +346,17 @@ export default function App() {
       const item = PALETTE.find((p) => p.kbd === e.key)
       if (item) return place(item.type, item.ci)
       if (e.key === 'Delete' || e.key === 'Backspace') {
-        const id = ed.selected ?? lastPlaced.current?.id
-        if (id) removePiece(id)
-      } else if (e.key === 'Tab' || e.key === 'f') {
         e.preventDefault()
-        flipLast()
+        if (currentId) removePiece(currentId)
+      } else if (e.key === 'f' || (e.key === 'Tab' && !e.shiftKey && target.matches('body, .pal-btn') && currentId)) {
+        e.preventDefault()
+        flip()
       } else if (e.key === 'r') rotateSel()
       else if (e.key === 'Escape') {
         ed.setSelected(null)
         setGhost(null)
-      } else if (e.key === 'Enter' && ghost) acceptGhost()
+        setMenu(false)
+      } else if (e.key === 'Enter' && ghost && target.tagName !== 'BUTTON') acceptGhost()
     }
     window.addEventListener('keydown', on)
     return () => window.removeEventListener('keydown', on)
@@ -292,14 +366,26 @@ export default function App() {
   const totalM = trackLengthCm(layout.pieces) / 100
   const parts = partsTable(layout.pieces, inv)
   const missing = parts.filter((p) => p.missing)
+  const missingN = missing.reduce((a, m) => a + m.missing, 0)
+  // what accepting the shown proposal would mean
+  const ghostNote = useMemo(() => {
+    if (!ghost) return null
+    const all = ghost.replace ? ghost.pieces : [...layout.pieces, ...ghost.pieces]
+    const lack = partsTable(all, inv).reduce((a, m) => a + m.missing, 0)
+    const out = outsideRoom(ghost.pieces, roomW, roomH).size
+    const notes = [lack ? `${plural(lack, 'Teil fehlt', 'Teile fehlen')} dann im Bestand` : '', ghost.center ? 'die Strecke rückt dafür in die Raummitte' : out ? 'ragt aus dem Raum' : ''].filter(Boolean)
+    return notes.length ? notes.join(', ') : 'Alles im Bestand, passt in den Raum'
+  }, [ghost, layout.pieces, inv, roomW, roomH])
 
   return (
-    <>
+    <div className={`app${collapsed ? ' sheet-closed' : ''}`}>
       <Canvas
         ref={canvas}
         ed={{ ...ed, activeEnd }}
         graph={graph}
         outside={outside}
+        overlap={overlap}
+        getInsets={getInsets}
         routes={routeInfo.routes}
         showRoutes={showRoutes && (tab === 'routes' || hlRoute != null)}
         highlightRoute={hlRoute}
@@ -310,18 +396,19 @@ export default function App() {
         onBusy={setCanvasBusy}
         routeColors={theme.routeColors}
       />
-      {moveAll && <div className="mode-pill card">✥ Ganze Strecke verschieben ist an: zieh ein Teil <button className="btn" onClick={() => setMoveAll(false)}>Fertig</button></div>}
+      {moveAll && <div className="mode-pill card">✥ Ganze Strecke verschieben ist an <button className="btn" onClick={() => setMoveAll(false)}>Fertig</button></div>}
 
       <div
         className={`float${seeThrough ? ' see' : ''}${canvasBusy ? ' busy' : ''}`}
         style={panelPos ? { left: panelPos.x, top: panelPos.y } : undefined}
       >
       <div className="topbar card">
-        <div className="grip" title="Menü verschieben" onPointerDown={startPanelDrag} onPointerMove={movePanel} onPointerUp={endPanelDrag} onPointerCancel={endPanelDrag} onDoubleClick={() => setPanelPos(null)}>⠿</div>
+        <div className="grip desk" title="Menü verschieben" onPointerDown={startPanelDrag} onPointerMove={movePanel} onPointerUp={endPanelDrag} onPointerCancel={endPanelDrag} onDoubleClick={() => setPanelPos(null)}>⠿</div>
         <div className="logo">LTB</div>
         <input className="name-input" value={layout.name} onChange={(e) => ed.setLive((l) => ({ ...l, name: e.target.value }))} aria-label="Name der Strecke" />
-        <button className={`icon-btn${seeThrough ? ' on' : ''}`} title="Menü durchsichtig" onClick={() => setSeeThrough((v) => !v)}>◐</button>
-        <button className="icon-btn" title={collapsed ? 'Seitenleiste öffnen' : 'Seitenleiste schließen'} onClick={() => setCollapsed((c) => !c)}>
+        <button className="icon-btn" title="Meine Strecken" aria-label="Meine Strecken" onClick={() => setTracksOpen(true)}>📁</button>
+        <button className={`icon-btn desk${seeThrough ? ' on' : ''}`} title="Menü durchsichtig" onClick={() => setSeeThrough((v) => !v)}>◐</button>
+        <button className="icon-btn desk" title={collapsed ? 'Seitenleiste öffnen' : 'Seitenleiste schließen'} onClick={() => setCollapsed((c) => !c)}>
           {collapsed ? '☰' : '‹'}
         </button>
       </div>
@@ -336,7 +423,7 @@ export default function App() {
               ['room', '🏠', 'Raum'],
             ] as [Tab, string, string][]
           ).map(([t, i, l]) => (
-            <button key={t} className={`tab${tab === t ? ' on' : ''}`} onClick={() => { setTab(t); setCollapsed(false) }}>
+            <button key={t} className={`tab${tab === t && !collapsed ? ' on' : ''}`} aria-pressed={tab === t && !collapsed} onClick={() => { setCollapsed(tab === t && !collapsed); setTab(t) }}>
               <span className="ti">{i}</span>
               {l}
             </button>
@@ -345,37 +432,52 @@ export default function App() {
         <div className="side-body">
           {tab === 'build' && (
             <>
-              <h3>Teil anbauen</h3>
+              {!layout.pieces.length && (
+                <div className="start">
+                  <b>So geht’s los</b>
+                  <span className="small">Tipp unten auf ein Teil, oder starte mit einer fertigen Strecke:</span>
+                  <div className="btns">
+                    <button className="btn primary" disabled={busy} onClick={showPlans}>🪄 Aus meinem Bestand</button>
+                    <button className="btn" onClick={loadDemo}>Beispiel laden</button>
+                  </div>
+                </div>
+              )}
+              <h3 className="desk">Teil anbauen</h3>
               <div className="palette">
                 {PALETTE.map((p) => {
                   const free = inv[p.type] - used[p.type]
                   return (
                     <button key={p.label} className="pal-btn" onClick={() => place(p.type, p.ci)} title={`${p.label} (Taste ${p.kbd}) · ${PIECES[p.type].hint}`}>
                       <span className="kbd">{p.kbd}</span>
-                      <span className={`badge${free <= 0 ? ' out' : ''}`}>{free}</span>
+                      <span className={`badge${free <= 0 ? ' out' : ''}`}>{free < 0 ? `fehlt ${-free}` : free}</span>
                       <PieceIcon type={p.type} flip={p.flip} />
                       {p.label}
                     </button>
                   )
                 })}
+                <button className="pal-btn undo-piece" disabled={!currentId} onClick={() => currentId && removePiece(currentId)} title="Letztes Teil entfernen (Entf)">
+                  <span className="big">⌫</span>
+                  Entfernen
+                </button>
               </div>
-              <p className="hint">
+              <p className="hint desk">
                 {activeEnd
                   ? 'Neue Teile werden am blauen Ende angebaut. Klick auf ein rotes Ende, um woanders weiterzubauen.'
                   : layout.pieces.length
-                    ? 'Klick auf ein rotes offenes Ende, um dort weiterzubauen.'
+                    ? 'Die Strecke ist geschlossen. Neue Teile landen einzeln in der Mitte.'
                     : 'Wähle ein Teil, um zu starten. Es wird in deinen Raum gelegt.'}
               </p>
               <div className="btns">
-                <button className="btn" onClick={flipLast} title="Taste Tab">⇄ Andersherum</button>
-                <button className="btn" onClick={runAutoClose} disabled={busy}>✨ {busy ? 'Suche …' : 'Auto-Schließen'}</button>
+                <button className="btn" onClick={flip} disabled={!currentId} title="Taste F oder Tab">⇄ Andersherum</button>
+                <button className="btn" onClick={runAutoClose} disabled={busy || graph.open.length < 2}>✨ {busy ? 'Suche …' : 'Auto-Schließen'}</button>
               </div>
               <h3>Strecke aus Katalog bauen</h3>
               <p className="hint small">Berechnet Vorschläge, die nur Teile aus deinem Bestand nutzen und in den Raum passen.</p>
-              <button className="btn primary" disabled={busy} onClick={() => { setBusy(true); setGhost(null); setTimeout(() => { setPlans(generatePlans(inv, roomW, roomH)); setBusy(false) }, 30) }}>🪄 {busy ? 'Berechne …' : 'Vorschläge berechnen'}</button>
+              <button className="btn primary" disabled={busy} onClick={showPlans}>🪄 {busy ? 'Berechne …' : 'Vorschläge berechnen'}</button>
               {plans?.reason && <p className="hint missing">{plans.reason}</p>}
+              <div className="plans">
               {plans?.plans.map((pl) => (
-                <div key={pl.id} className={`route${ghost?.label === pl.name ? ' on' : ''}`} onClick={() => { setGhost({ pieces: pl.pieces, endKey: '', replace: true, label: pl.name }); setTimeout(() => canvas.current?.fit(), 30) }}>
+                <div key={pl.id} className={`route${ghost?.label === pl.name ? ' on' : ''}`} onClick={() => { setGhost({ pieces: pl.pieces, replace: true, label: pl.name }); fitSoon() }}>
                   <PlanThumb pieces={pl.pieces} />
                   <div style={{ flex: 1 }}>
                     <b>{pl.name}</b>
@@ -384,10 +486,18 @@ export default function App() {
                   </div>
                 </div>
               ))}
+              </div>
               <h3>Bedienung</h3>
               <p className="hint small">
-                Teile ziehen zum Verschieben, beim Loslassen rasten sie ein. Mit gedrückter Umschalttaste ziehst du den ganzen verbundenen Abschnitt.
-                Klick auf ⟶ an einer Weiche schaltet sie um. Entf löscht, R dreht, Strg+Z macht rückgängig. Rot gestrichelt sind Lücken, orange Teile liegen außerhalb des Raums.
+                <span className="phone">
+                  Tippe ein Teil an, um es zu verschieben, zu drehen oder zu löschen. Erst angetippte Teile lassen sich ziehen, sonst bewegst du die Ansicht.
+                  Tippe auf ein rotes Ende, um dort weiterzubauen.{' '}
+                </span>
+                <span className="desk">
+                  Teile ziehen zum Verschieben, beim Loslassen rasten sie ein. Mit gedrückter Umschalttaste ziehst du den ganzen verbundenen Abschnitt.
+                  Klick auf ein rotes Ende, um dort weiterzubauen. Entf löscht, F dreht ein Teil um, R dreht den Abschnitt, Strg+Z macht rückgängig.{' '}
+                </span>
+                Der Pfeil an einer Weiche schaltet sie um. Rot markierte Teile überlappen sich, orange liegen außerhalb des Raums, rot gestrichelt sind Lücken.
               </p>
             </>
           )}
@@ -409,9 +519,9 @@ export default function App() {
                         </td>
                         <td>
                           <span className="stepper">
-                            <button onClick={() => ed.setInventory(t, inv[t] - 1)}>−</button>
-                            <input type="number" value={inv[t]} onChange={(e) => ed.setInventory(t, parseInt(e.target.value) || 0)} />
-                            <button onClick={() => ed.setInventory(t, inv[t] + 1)}>+</button>
+                            <button aria-label={`${PIECES[t].name}: eins weniger`} onClick={() => ed.setInventory(t, inv[t] - 1)}>−</button>
+                            <NumberField label={`${PIECES[t].name}: Anzahl`} value={inv[t]} min={0} max={999} onChange={(n) => ed.setInventory(t, n)} />
+                            <button aria-label={`${PIECES[t].name}: eins mehr`} onClick={() => ed.setInventory(t, inv[t] + 1)}>+</button>
                           </span>
                         </td>
                         <td className="num">{used[t]}</td>
@@ -431,7 +541,7 @@ export default function App() {
                   <ul style={{ margin: '6px 0 6px 18px', padding: 0 }}>
                     {missing.map((m) => <li key={m.type}>{m.missing} × {m.name}</li>)}
                   </ul>
-                  <button className="btn" onClick={() => { navigator.clipboard.writeText(missing.map((m) => `${m.missing} × LEGO City ${m.name}`).join('\n')); flash('Einkaufsliste kopiert') }}>Kopieren</button>
+                  <button className="btn" onClick={() => navigator.clipboard.writeText(missing.map((m) => `${m.missing} × LEGO City ${m.name}`).join('\n')).then(() => flash('Einkaufsliste kopiert'), () => flash('Kopieren hat nicht geklappt'))}>Kopieren</button>
                 </div>
               ) : (
                 <p className="hint ok">Alles da. Du kannst diese Strecke mit deinem Bestand bauen.</p>
@@ -468,13 +578,16 @@ export default function App() {
             <>
               <h3>Grundfläche</h3>
               <div className="row">
-                <label className="field">Breite (cm)<input type="number" value={layout.room.widthCm} onChange={(e) => commit((l) => ({ ...l, room: { ...l.room, widthCm: Math.max(20, +e.target.value || 0) } }))} /></label>
-                <label className="field">Tiefe (cm)<input type="number" value={layout.room.depthCm} onChange={(e) => commit((l) => ({ ...l, room: { ...l.room, depthCm: Math.max(20, +e.target.value || 0) } }))} /></label>
+                <label className="field">Breite (cm)<NumberField label="Breite in cm" value={layout.room.widthCm} min={ROOM_MIN} max={ROOM_MAX} onChange={(n) => { commit((l) => ({ ...l, room: { ...l.room, widthCm: n } })); fitSoon() }} /></label>
+                <label className="field">Tiefe (cm)<NumberField label="Tiefe in cm" value={layout.room.depthCm} min={ROOM_MIN} max={ROOM_MAX} onChange={(n) => { commit((l) => ({ ...l, room: { ...l.room, depthCm: n } })); fitSoon() }} /></label>
               </div>
               <div className="btns">
                 {[[120, 80, 'Tisch 120×80'], [200, 150, 'Spielteppich 200×150'], [300, 250, 'Zimmer 3×2,5 m'], [400, 350, 'Wohnzimmer 4×3,5 m']].map(([w, d, n]) => (
-                  <button key={n} className="btn" onClick={() => commit((l) => ({ ...l, room: { ...l.room, widthCm: +w, depthCm: +d } }))}>{n}</button>
+                  <button key={n} className="btn" onClick={() => { commit((l) => ({ ...l, room: { ...l.room, widthCm: +w, depthCm: +d } })); fitSoon() }}>{n}</button>
                 ))}
+              </div>
+              <div className="btns">
+                <button className="btn" disabled={!layout.pieces.length} onClick={() => { commit((l) => ({ ...l, pieces: centerInRoom(l.pieces, roomW, roomH) })); fitSoon() }}>⌖ Strecke in die Mitte rücken</button>
               </div>
               <h3>Untergrund</h3>
               <div className="floors">
@@ -485,7 +598,7 @@ export default function App() {
                   </button>
                 ))}
               </div>
-              {outside.size > 0 && <p className="hint missing">{outside.size} Teile liegen außerhalb der Fläche (orange markiert).</p>}
+              {outside.size > 0 && <p className="hint missing">{plural(outside.size, 'Teil liegt', 'Teile liegen')} außerhalb der Fläche (orange markiert).</p>}
             </>
           )}
         </div>
@@ -493,19 +606,23 @@ export default function App() {
       </div>
 
       <div className="toolbar card">
-        <button className={`icon-btn${moveAll ? ' on' : ''}`} title="Ganze Strecke verschieben: jedes gezogene Teil nimmt alle Teile mit" onClick={() => setMoveAll((v) => !v)}>✥</button>
-        <button className="icon-btn" title="Strecke leeren (Strg+Z holt sie zurück)" disabled={!layout.pieces.length} onClick={clearAll}>🗑</button>
+        <button className={`icon-btn desk${moveAll ? ' on' : ''}`} title="Ganze Strecke verschieben: jedes gezogene Teil nimmt alle Teile mit" onClick={() => setMoveAll((v) => !v)}>✥</button>
+        <button className="icon-btn desk" title="Strecke leeren (Strg+Z holt sie zurück)" disabled={!layout.pieces.length} onClick={clearAll}>🗑</button>
         <button className="icon-btn" title="Rückgängig (Strg+Z)" disabled={!ed.canUndo} onClick={ed.undo}>↶</button>
         <button className="icon-btn" title="Wiederholen (Strg+Y)" disabled={!ed.canRedo} onClick={ed.redo}>↷</button>
         <button className="icon-btn" title="Menü" onClick={() => setMenu((m) => !m)}>⋮</button>
+        {menu && <div className="menu-back" onClick={() => setMenu(false)} />}
         {menu && (
           <div className="menu card" onClick={() => setMenu(false)}>
-            <button onClick={clearAll}>🗑 Strecke leeren</button>
-            <button onClick={() => openFile().then((l) => { commit(() => ({ ...defaultLayout(), ...l })); ed.setActiveEnd(null); setTimeout(() => canvas.current?.fit(), 50) }).catch((e) => flash(String(e.message ?? e)))}>📂 Datei öffnen …</button>
-            <button onClick={() => saveFile(layout)}>💾 Als Datei speichern</button>
+            <button onClick={() => setTracksOpen(true)}>📁 Meine Strecken</button>
+            <button onClick={loadDemo}>🚂 Beispielstrecke laden</button>
+            <button className="phone" disabled={!layout.pieces.length} onClick={() => setMoveAll((v) => !v)}>✥ Ganze Strecke verschieben</button>
+            <button disabled={!layout.pieces.length} onClick={clearAll}>🗑 Strecke leeren</button>
             <hr />
-            <button onClick={() => exportPng(canvas.current!.svg()!, layout)}>🖼️ Als Bild (PNG) exportieren</button>
-            <button onClick={() => printLayout(canvas.current!.svg()!, layout, inv)}>🖨️ Bauplan drucken / PDF</button>
+            <button onClick={importFile}>📂 Datei öffnen …</button>
+            <button onClick={() => tryExport(saveFile(layout))}>💾 Als Datei speichern</button>
+            <button onClick={() => tryExport(exportPng(canvas.current!.svg()!, layout))}>🖼️ Als Bild (PNG) exportieren</button>
+            <button onClick={print}>🖨️ Bauplan drucken / PDF</button>
             <hr />
             <div className="menu-label">🎨 Farbschema</div>
             {THEMES.map((t) => (
@@ -515,8 +632,6 @@ export default function App() {
                 {t.id === themeId && <span className="check">✓</span>}
               </button>
             ))}
-            <hr />
-            <button onClick={() => { const l = demoLayout(); commit((x) => ({ ...x, pieces: l })); setTimeout(() => canvas.current?.fit(), 50) }}>🚂 Beispielstrecke laden</button>
           </div>
         )}
       </div>
@@ -527,48 +642,39 @@ export default function App() {
         <button className="icon-btn" title="Alles anzeigen" onClick={() => canvas.current?.fit()}>⤢</button>
       </div>
 
-      {sel && (
+      {sel && !ghost && (
         <div className="sel-pop card">
           <span className="t">{PIECES[sel.type].name}</span>
           {PIECES[sel.type].isSwitch && <button className="btn" onClick={() => toggleSwitch(sel.id)}>Umschalten</button>}
-          <button className="btn" onClick={rotateSel}>⟳ Drehen</button>
+          {sel.type !== 'straight' && <button className="btn" onClick={flip}>⇄ Umdrehen</button>}
+          <button className="btn" onClick={rotateSel} title="Dreht den verbundenen Abschnitt um 22,5° (Taste R)">⟳ Drehen</button>
           <button className="btn" onClick={() => removePiece(sel.id)}>🗑 Löschen</button>
-          <button className="icon-btn" onClick={() => ed.setSelected(null)}>✕</button>
+          <button className="icon-btn desk" aria-label="Auswahl aufheben" onClick={() => ed.setSelected(null)}>✕</button>
         </div>
       )}
 
       {ghost && (
         <div className="ghost-bar card">
-          {ghost.label ? <>{ghost.label}: {ghost.pieces.length} Teile{layout.pieces.length ? ', ersetzt die aktuelle Strecke' : ''}</> : <>Vorschlag: {ghost.pieces.length} Teile ({ghost.pieces.filter((p) => p.type === 'straight').length} Geraden, {ghost.pieces.filter((p) => p.type === 'curve').length} Kurven)</>}
+          <span className="ghost-text">
+            <b>{ghost.label ?? 'Verbindung'}</b>: {plural(ghost.pieces.length, 'Teil', 'Teile')}{ghost.replace && layout.pieces.length ? ', ersetzt die aktuelle Strecke' : ''}
+            <span className="small">{ghostNote}</span>
+          </span>
           <button className="btn primary" onClick={acceptGhost}>Übernehmen</button>
           <button className="btn" onClick={() => setGhost(null)}>Verwerfen</button>
         </div>
       )}
 
       <div className="status card">
-        <span>{layout.pieces.length} Teile</span>
-        <span>{totalM.toFixed(2)} m Gleis</span>
-        <span className={graph.open.length ? 'warn' : ''}>{graph.open.length} offene Enden</span>
-        {missing.length > 0 && <span className="warn">{missing.reduce((a, m) => a + m.missing, 0)} Teile fehlen</span>}
+        <span>{plural(layout.pieces.length, 'Teil', 'Teile')}</span>
+        <span className="desk">{totalM.toFixed(2).replace('.', ',')} m Gleis</span>
+        <span className={graph.open.length ? 'warn' : ''}>{plural(graph.open.length, 'offenes Ende', 'offene Enden')}</span>
+        {missingN > 0 && <span className="warn">{plural(missingN, 'Teil fehlt', 'Teile fehlen')}</span>}
+        {overlap.size > 0 && <span className="warn">{overlap.size} überlappen</span>}
       </div>
 
-      {toast && <div className="toast">{toast}</div>}
-    </>
-  )
-}
-
-function PlanThumb({ pieces }: { pieces: Piece[] }) {
-  const b = bounds(pieces)
-  const pad = 8
-  const vb = `${b.minX - pad} ${b.minY - pad} ${b.maxX - b.minX + 2 * pad} ${b.maxY - b.minY + 2 * pad}`
-  const d = pieces
-    .flatMap((p) => PIECES[p.type].paths.map((_, i) => ptsToD(pathPoints(p.type, i).pts.map((q) => toWorld(p, q)))))
-    .join('')
-  return (
-    <svg viewBox={vb} className="plan-thumb" preserveAspectRatio="xMidYMid meet">
-      <path d={d} fill="none" stroke="#55585a" strokeWidth={8} />
-      <path d={d} fill="none" stroke="#c9cdd1" strokeWidth={1.5} />
-    </svg>
+      {toast && <div className="toast" role="status">{toast}</div>}
+      {tracksOpen && <TracksDialog ed={ed} onClose={() => setTracksOpen(false)} onOpenFile={importFile} />}
+    </div>
   )
 }
 

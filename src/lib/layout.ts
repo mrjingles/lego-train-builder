@@ -127,6 +127,122 @@ export function components(pieces: Piece[], g: Graph): string[][] {
   return out
 }
 
+/** Ids of all pieces connected to `id` (including itself), without walking through `except`. */
+export function sectionOf(id: string, g: Graph, except?: string): Set<string> {
+  const seen = new Set([id])
+  const stack = [id]
+  while (stack.length) {
+    const cur = stack.pop()!
+    PIECES[g.byId.get(cur)!.type].connectors.forEach((_, ci) => {
+      const next = g.partner.get(key({ pieceId: cur, ci }))?.pieceId
+      if (next && next !== except && !seen.has(next)) {
+        seen.add(next)
+        stack.push(next)
+      }
+    })
+  }
+  return seen
+}
+
+/** Closest distance (studs) between two centre lines before the pieces physically collide. */
+const COLLIDE_DIST = 7
+
+/** Ids of pieces that lie on top of another piece they are not joined to. */
+export function overlappingPieces(pieces: Piece[], g: Graph): Set<string> {
+  const joined = new Map(pieces.map((p) => [p.id, new Set([p.id])]))
+  for (const [k, ref] of g.partner) joined.get(k.slice(0, k.lastIndexOf(':')))!.add(ref.pieceId)
+  // a small gap between two ends is reported as a gap, not as a collision
+  for (const { a, b } of g.gaps) {
+    joined.get(a.pieceId)!.add(b.pieceId)
+    joined.get(b.pieceId)!.add(a.pieceId)
+  }
+  const C = 8
+  const grid = new Map<string, { id: string; x: number; y: number }[]>()
+  for (const p of pieces)
+    for (let pi = 0; pi < PIECES[p.type].paths.length; pi++)
+      for (const q of pathPoints(p.type, pi).pts) {
+        const w = toWorld(p, q)
+        const k = `${Math.floor(w.x / C)},${Math.floor(w.y / C)}`
+        if (!grid.has(k)) grid.set(k, [])
+        grid.get(k)!.push({ id: p.id, ...w })
+      }
+  const hit = new Set<string>()
+  for (const [k, list] of grid) {
+    const [cx, cy] = k.split(',').map(Number)
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dy = -1; dy <= 1; dy++)
+        for (const b of grid.get(`${cx + dx},${cy + dy}`) ?? [])
+          for (const a of list) {
+            if (joined.get(a.id)!.has(b.id) || (hit.has(a.id) && hit.has(b.id))) continue
+            if (Math.hypot(a.x - b.x, a.y - b.y) < COLLIDE_DIST) {
+              hit.add(a.id)
+              hit.add(b.id)
+            }
+          }
+  }
+  return hit
+}
+
+// ---------- Editing ----------
+
+/**
+ * Turn a piece around in place: attach it by its next connector to the end it already hangs on.
+ * Track that only hangs on this piece moves along, so nothing comes apart.
+ */
+export function flipPiece(pieces: Piece[], g: Graph, id: string): Piece[] | null {
+  const p = g.byId.get(id)
+  if (!p || p.type === 'straight') return null
+  const conns = PIECES[p.type].connectors
+  const linked = conns.map((_, ci) => g.partner.get(key({ pieceId: id, ci })))
+  // hold on to the earliest-placed neighbour: that is the side the user built from
+  const order = new Map(pieces.map((q, i) => [q.id, i]))
+  let ci = 0
+  linked.forEach((l, i) => {
+    if (l && (!linked[ci] || order.get(l.pieceId)! < order.get(linked[ci]!.pieceId)!)) ci = i
+  })
+  const anchor = linked[ci]
+  const own = connWorld(p, ci)
+  const end = anchor ? connWorld(g.byId.get(anchor.pieceId)!, anchor.ci) : { x: own.x, y: own.y, a: own.a + 180 }
+  const nci = (ci + 1) % conns.length
+  const flipped: Piece = { ...p, ...poseForAttach(p.type, nci, end, end.a) }
+  const fixed = anchor ? sectionOf(anchor.pieceId, g, id) : new Set<string>()
+
+  const oldExits = conns.map((_, i) => i).filter((i) => i !== ci)
+  const newExits = conns.map((_, i) => i).filter((i) => i !== nci)
+  const moved = new Map<string, Piece>([[id, flipped]])
+  oldExits.forEach((o, n) => {
+    const l = linked[o]
+    if (!l || fixed.has(l.pieceId) || moved.has(l.pieceId)) return
+    const from = connWorld(p, o)
+    const to = connWorld(flipped, newExits[n])
+    for (const m of sectionOf(l.pieceId, g, id)) moved.set(m, movePiece(g.byId.get(m)!, from, to, to.a - from.a))
+  })
+  return pieces.map((q) => moved.get(q.id) ?? q)
+}
+
+/** Rigid motion that carries point `from` to `to` and turns by `deg`. */
+function movePiece(p: Piece, from: Vec, to: Vec, deg: number): Piece {
+  const o = toWorld({ x: to.x, y: to.y, rot: deg }, { x: p.x - from.x, y: p.y - from.y })
+  return { ...p, x: o.x, y: o.y, rot: norm(p.rot + deg) }
+}
+
+/** Rotate the whole connected section a piece belongs to around the section's centre. */
+export function rotateSection(pieces: Piece[], g: Graph, id: string, deg = CURVE_DEG): Piece[] {
+  const ids = sectionOf(id, g)
+  const b = bounds(pieces.filter((p) => ids.has(p.id)))
+  const c = { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 }
+  return pieces.map((p) => (ids.has(p.id) ? movePiece(p, c, c, deg) : p))
+}
+
+/** Shift the whole track so that it sits in the middle of the room. */
+export function centerInRoom(pieces: Piece[], w: number, h: number): Piece[] {
+  if (!pieces.length) return pieces
+  const b = bounds(pieces)
+  const dx = (w - b.minX - b.maxX) / 2
+  const dy = (h - b.minY - b.maxY) / 2
+  return pieces.map((p) => ({ ...p, x: p.x + dx, y: p.y + dy }))
+}
+
 // ---------- Routes ----------
 
 export type Step = { pieceId: string; enter: number; exit: number }
@@ -272,6 +388,60 @@ function applyMove(n: { x: number; y: number; h: number }, m: Move) {
 }
 
 /**
+ * Length of the shortest path between two poses that never bends tighter than R40 (Dubins path).
+ * No track made of straights and curves can be shorter, which makes it a good search heuristic.
+ */
+function dubins(a: { x: number; y: number; h: number }, b: { x: number; y: number; h: number }): number {
+  const rad = Math.PI / 180
+  const mod = (v: number) => {
+    const m = ((v % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)
+    // a turn of just under 360° is really a tiny misfit the other way, which real track absorbs
+    return m > 2 * Math.PI - 0.04 ? 0 : m
+  }
+  const d = Math.hypot(b.x - a.x, b.y - a.y) / R40
+  const th = Math.atan2(b.y - a.y, b.x - a.x)
+  const al = mod(a.h * rad - th)
+  const be = mod(b.h * rad - th)
+  const sa = Math.sin(al), sb = Math.sin(be), ca = Math.cos(al), cb = Math.cos(be), cab = Math.cos(al - be)
+  let best = Infinity
+  const lsl = 2 + d * d - 2 * cab + 2 * d * (sa - sb)
+  if (lsl > -0.05) {
+    const t = Math.atan2(cb - ca, d + sa - sb)
+    best = Math.min(best, mod(t - al) + Math.sqrt(Math.max(0, lsl)) + mod(be - t))
+  }
+  const rsr = 2 + d * d - 2 * cab + 2 * d * (sb - sa)
+  if (rsr > -0.05) {
+    const t = Math.atan2(ca - cb, d - sa + sb)
+    best = Math.min(best, mod(al - t) + Math.sqrt(Math.max(0, rsr)) + mod(t - be))
+  }
+  const lsr = d * d - 2 + 2 * cab + 2 * d * (sa + sb)
+  if (lsr > -0.05) {
+    const p = Math.sqrt(Math.max(0, lsr))
+    const t = Math.atan2(-ca - cb, d + sa + sb) - Math.atan2(-2, p)
+    best = Math.min(best, mod(t - al) + p + mod(t - be))
+  }
+  const rsl = d * d - 2 + 2 * cab - 2 * d * (sa + sb)
+  if (rsl > -0.05) {
+    const p = Math.sqrt(Math.max(0, rsl))
+    const t = Math.atan2(ca + cb, d - sa - sb) - Math.atan2(2, p)
+    best = Math.min(best, mod(al - t) + p + mod(be - t))
+  }
+  const rlr = (6 - d * d + 2 * cab + 2 * d * (sa - sb)) / 8
+  if (Math.abs(rlr) <= 1) {
+    const p = mod(2 * Math.PI - Math.acos(rlr))
+    const t = mod(al - Math.atan2(ca - cb, d - sa + sb) + p / 2)
+    best = Math.min(best, t + p + mod(al - be - t + p))
+  }
+  const lrl = (6 - d * d + 2 * cab + 2 * d * (sb - sa)) / 8
+  if (Math.abs(lrl) <= 1) {
+    const p = mod(2 * Math.PI - Math.acos(lrl))
+    const t = mod(-al - Math.atan2(ca - cb, d + sa - sb) + p / 2)
+    best = Math.min(best, t + p + mod(be - al - t + p))
+  }
+  return best * R40
+}
+
+/**
  * Find the shortest sequence of straights and curves from `from` (an open end, heading outward)
  * to any of the `targets` (open ends). A* search with admissible heuristic.
  */
@@ -281,7 +451,7 @@ export function autoClose(
   avail: { straight: number; curve: number } | null,
   obstacles: Piece[] = [],
   room: { w: number; h: number } | null = null,
-  maxExpand = 250000,
+  maxExpand = 120000,
 ): { moves: Move[]; target: WorldConn } | null {
   if (!targets.length) return null
   // occupancy grid of existing track centre lines
@@ -302,14 +472,22 @@ export function autoClose(
     for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) if (occ.has(`${cx + dx},${cy + dy}`)) return false
     return true
   }
-  // also avoid crossing the proposed path itself: track visited cells per node is costly, so only obstacles are checked
+  // Checking each node against its own path would be costly, so a finished proposal is checked as a whole.
+  const before = overlappingPieces(obstacles, buildGraph(obstacles)).size
+  const collides = (moves: Move[]) => {
+    const all = [...obstacles, ...movesToPieces(from, moves)]
+    return overlappingPieces(all, buildGraph(all)).size > before
+  }
   const goalH = (t: WorldConn) => norm(t.a + 180)
   const hFn = (n: { x: number; y: number; h: number }) => {
     let best = Infinity
     for (const t of targets) {
       const d = Math.hypot(t.x - n.x, t.y - n.y)
       const turns = angDiff(n.h, goalH(t)) / CURVE_DEG
-      best = Math.min(best, Math.max(Math.ceil((d - 1) / 16), Math.ceil(turns - 0.1)))
+      let h = Math.max(Math.ceil((d - 1) / 16), Math.ceil(turns - 0.1))
+      // close to the target the allowed misfit matters more than the exact path
+      if (d > 24) h = Math.max(h, Math.ceil((dubins(n, { x: t.x, y: t.y, h: goalH(t) }) - 4) / 16))
+      best = Math.min(best, h)
     }
     return best
   }
@@ -351,7 +529,7 @@ export function autoClose(
     const n = pop()
     if (n.moves.length) {
       for (const t of targets) {
-        if (Math.hypot(t.x - n.x, t.y - n.y) < 0.9 && angDiff(n.h, goalH(t)) < 2) return { moves: n.moves, target: t }
+        if (Math.hypot(t.x - n.x, t.y - n.y) < 0.9 && angDiff(n.h, goalH(t)) < 2 && !collides(n.moves)) return { moves: n.moves, target: t }
       }
     }
     const k = `${Math.round(n.x * 2)},${Math.round(n.y * 2)},${Math.round(n.h * 4)}`

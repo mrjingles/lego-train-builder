@@ -6,7 +6,10 @@ type Props = {
   type: PieceType
   state?: number
   selected?: boolean
+  /** outside the room */
   warn?: boolean
+  /** lies on another piece */
+  over?: boolean
   ghost?: boolean
 }
 
@@ -24,7 +27,7 @@ function geom(type: PieceType) {
 }
 
 /** Renders a track piece in local coordinates. */
-export const TrackPiece = memo(function TrackPiece({ type, state = 0, selected, warn, ghost }: Props) {
+export const TrackPiece = memo(function TrackPiece({ type, state = 0, selected, warn, over, ghost }: Props) {
   const def = PIECES[type]
   const g = geom(type)
   const isActive = (i: number) => !def.pathState || def.pathState[i] === state
@@ -34,6 +37,7 @@ export const TrackPiece = memo(function TrackPiece({ type, state = 0, selected, 
     <g opacity={ghost ? 0.55 : 1}>
       {selected && g.map((p, i) => <path key={'s' + i} d={p.base} className="trk-sel" />)}
       {warn && g.map((p, i) => <path key={'w' + i} d={p.base} className="trk-warn" />)}
+      {over && g.map((p, i) => <path key={'o' + i} d={p.base} className="trk-over" />)}
       {order.map((i) => (
         <g key={i} className={isActive(i) ? undefined : 'trk-inactive'}>
           <path d={g[i].base} className={ghost ? 'trk-base ghost' : 'trk-base'} />
@@ -44,6 +48,11 @@ export const TrackPiece = memo(function TrackPiece({ type, state = 0, selected, 
       ))}
     </g>
   )
+})
+
+/** Invisible wide stroke along the piece, so that thin track is easy to hit with a finger. */
+export const PieceHit = memo(function PieceHit({ type, width }: { type: PieceType; width: number }) {
+  return geom(type).map((p, i) => <path key={i} d={p.base} strokeWidth={width} />)
 })
 
 /** Small icon for palette buttons. */

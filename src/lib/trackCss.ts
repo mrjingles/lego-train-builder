@@ -7,8 +7,11 @@ export const TRACK_CSS = `
 .trk-inactive .trk-base{stroke:#6a6d70}
 .trk-sel{fill:none;stroke:var(--accent,#1a73e8);stroke-width:11;stroke-linecap:round;opacity:.85}
 .trk-warn{fill:none;stroke:#f9ab00;stroke-width:11;stroke-linecap:round;opacity:.8}
-.end circle{fill:#d93025;stroke:#fff;stroke-width:0.6;cursor:pointer}
-.end.active circle{fill:var(--accent,#1a73e8)}
+.trk-over{fill:none;stroke:#d93025;stroke-width:11;stroke-linecap:round;opacity:.75}
+.hits path{fill:none;stroke:transparent;stroke-linecap:round;cursor:grab}
+.end .touch,.lever .touch{fill:transparent;stroke:none}
+.end .dot{fill:#d93025;stroke:#fff;stroke-width:0.6;cursor:pointer}
+.end.active .dot{fill:var(--accent,#1a73e8)}
 .end-arrow{fill:none;stroke:#fff;stroke-linecap:round;stroke-linejoin:round}
 .gap{stroke:#d93025;stroke-dasharray:2 1.5}
 .lever{cursor:pointer}
