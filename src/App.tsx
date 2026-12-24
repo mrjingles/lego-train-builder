@@ -88,7 +88,7 @@ export default function App() {
   })
   const theme = themeById(themeId)
   useEffect(() => {
-    document.documentElement.dataset.theme = themeId
+    document.documentElement.dataset.look = themeId
     try {
       localStorage.setItem('ltb.theme', themeId)
     } catch {
