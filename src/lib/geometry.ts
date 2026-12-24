@@ -138,7 +138,7 @@ export const PIECES: Record<PieceType, PieceDef> = {
     ],
     paths: [{ from: 0, to: 1, segs: [{ kind: 'line', len: 16 }] }],
     exits: [[1], [0]],
-    hint: '16 Noppen · Set 60205',
+    hint: 'Set 60205',
   },
   curve: {
     type: 'curve',
@@ -150,13 +150,13 @@ export const PIECES: Record<PieceType, PieceDef> = {
     ],
     paths: [{ from: 0, to: 1, segs: [{ kind: 'arc', r: R40, deg: CURVE_DEG }] }],
     exits: [[1], [0]],
-    hint: 'R40, 16 Stück = Vollkreis · Set 60205',
+    hint: 'Set 60205, 16 = Kreis',
   },
   switchL: switchDef('switchL'),
   switchR: switchDef('switchR'),
   crossing: {
     type: 'crossing',
-    name: 'Kreuzung 90° (kein Lego-Teil)',
+    name: 'Kreuzung 90°',
     short: 'Kreuzung 90°',
     connectors: [
       { x: -8, y: 0, a: 180 },
@@ -169,11 +169,11 @@ export const PIECES: Record<PieceType, PieceDef> = {
       { from: 2, to: 3, segs: [{ kind: 'line', len: 16 }] },
     ],
     exits: [[1], [0], [3], [2]],
-    hint: 'Gibt es für Lego City nicht original, nur von Fremdherstellern',
+    hint: 'nur von Fremdherstellern',
   },
   crossover: {
     type: 'crossover',
-    name: 'Gleiswechsel (Set 7996)',
+    name: 'Gleiswechsel',
     short: 'Gleiswechsel',
     // two parallel tracks 16 studs apart, 48 studs long, with an X of diverging routes
     connectors: [
@@ -191,7 +191,7 @@ export const PIECES: Record<PieceType, PieceDef> = {
     exits: [[1, 3], [0, 2], [3, 1], [2, 0]],
     isSwitch: true,
     pathState: [0, 0, 1, 1],
-    hint: 'Set 7996 Train Rail Crossing, 4 Teile, 48 Noppen lang, Gleise 16 Noppen auseinander',
+    hint: 'Set 7996, nur gebraucht',
   },
 }
 

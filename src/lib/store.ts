@@ -31,6 +31,7 @@ export type Settings = { inventory: Inventory; onlyInventory: boolean }
 
 /** A saved track. All tracks live in the browser's localStorage. */
 export type Doc = { id: string; updatedAt: number; layout: Layout }
+type Saved = { current?: string; docs: Doc[]; deleted: Record<string, number> }
 
 /** Pre-"Meine Strecken" key that held the only track. Read once for migration. */
 const LS_LAYOUT_OLD = 'ltb.layout'
@@ -56,6 +57,8 @@ export function parseLayout(data: unknown): Layout | null {
   for (const p of data.pieces as unknown[]) {
     if (!isObj(p) || typeof p.type !== 'string' || !Object.hasOwn(PIECES, p.type)) continue
     if (!isNum(p.x) || !isNum(p.y) || !isNum(p.rot)) continue
+    // absurd coordinates would make the drawing code choke
+    if (Math.abs(p.x) > 1e5 || Math.abs(p.y) > 1e5 || Math.abs(p.rot) > 1e5) continue
     const type = p.type as PieceType
     const id = typeof p.id === 'string' && p.id && !ids.has(p.id) ? p.id : uid()
     ids.add(id)
@@ -83,38 +86,85 @@ function readJson(k: string): unknown {
   }
 }
 
-function writeJson(k: string, v: unknown) {
+/** False if the browser refused, e.g. because storage is full or switched off. */
+function writeJson(k: string, v: unknown): boolean {
   try {
     localStorage.setItem(k, JSON.stringify(v))
+    return true
   } catch {
-    /* storage unavailable */
+    return false
   }
 }
+
+type Step = { layout: Layout; end: EndRef | null }
 
 type State = {
   id: string
   updatedAt: number
-  past: Layout[]
+  past: Step[]
   present: Layout
-  future: Layout[]
+  /** Open end where the next piece goes, as chosen by the user. Part of undo. */
+  end: EndRef | null
+  future: Step[]
   /** All saved tracks except the open one. */
   others: Doc[]
+  /** Deleted tracks and when, so that another tab doesn't bring them back. */
+  deleted: Record<string, number>
 }
 
-const fromDoc = (d: Doc, others: Doc[]): State => ({ id: d.id, updatedAt: d.updatedAt, past: [], present: d.layout, future: [], others })
+const fromDoc = (d: Doc, others: Doc[], deleted: Record<string, number>): State => ({ id: d.id, updatedAt: d.updatedAt, past: [], present: d.layout, end: null, future: [], others, deleted })
 const toDoc = (s: State): Doc => ({ id: s.id, updatedAt: s.updatedAt, layout: s.present })
 
-function loadState(): State {
+function readSaved(): Saved | null {
   const saved = readJson(LS_DOCS)
-  if (isObj(saved) && Array.isArray(saved.docs)) {
-    const docs = (saved.docs as unknown[]).flatMap((d): Doc[] => {
-      const layout = isObj(d) ? parseLayout(d.layout) : null
-      return isObj(d) && layout && typeof d.id === 'string' ? [{ id: d.id, updatedAt: isNum(d.updatedAt) ? d.updatedAt : 0, layout }] : []
-    })
-    const cur = docs.find((d) => d.id === saved.current) ?? docs[0]
-    if (cur) return fromDoc(cur, docs.filter((d) => d !== cur))
+  if (!isObj(saved) || !Array.isArray(saved.docs)) return null
+  const docs = (saved.docs as unknown[]).flatMap((d): Doc[] => {
+    const layout = isObj(d) ? parseLayout(d.layout) : null
+    return isObj(d) && layout && typeof d.id === 'string' ? [{ id: d.id, updatedAt: isNum(d.updatedAt) ? d.updatedAt : 0, layout }] : []
+  })
+  const deleted = isObj(saved.deleted) ? (Object.fromEntries(Object.entries(saved.deleted).filter(([, t]) => isNum(t))) as Record<string, number>) : {}
+  return { current: typeof saved.current === 'string' ? saved.current : undefined, docs, deleted }
+}
+
+/**
+ * Join two lists of tracks, e.g. what this tab knows and what another tab has saved meanwhile:
+ * the newer version of each track wins, deleted ones stay deleted.
+ */
+export function mergeDocs(a: Doc[], b: Doc[], deleted: Record<string, number>): Doc[] {
+  const out = new Map<string, Doc>()
+  for (const d of [...a, ...b]) {
+    const cur = out.get(d.id)
+    if ((!cur || d.updatedAt > cur.updatedAt) && !(deleted[d.id] >= d.updatedAt)) out.set(d.id, d)
   }
-  return fromDoc({ id: uid(), updatedAt: Date.now(), layout: parseLayout(readJson(LS_LAYOUT_OLD)) ?? defaultLayout() }, [])
+  return [...out.values()]
+}
+
+function loadState(): State {
+  const saved = readSaved()
+  if (saved) {
+    const cur = saved.docs.find((d) => d.id === saved.current) ?? saved.docs[0]
+    if (cur) return fromDoc(cur, saved.docs.filter((d) => d !== cur), saved.deleted)
+  } else {
+    // unreadable: keep a copy instead of overwriting it with an empty track
+    try {
+      const raw = localStorage.getItem(LS_DOCS)
+      if (raw) localStorage.setItem(`${LS_DOCS}.broken`, raw)
+    } catch {
+      /* storage unavailable */
+    }
+  }
+  return fromDoc({ id: uid(), updatedAt: Date.now(), layout: parseLayout(readJson(LS_LAYOUT_OLD)) ?? defaultLayout() }, [], saved?.deleted ?? {})
+}
+
+/** Take over what another tab has saved. The open track only changes if the other version is newer. */
+function adopt(s: State, saved: Saved): State {
+  const deleted = { ...s.deleted, ...saved.deleted }
+  const docs = mergeDocs([toDoc(s), ...s.others], saved.docs, deleted)
+  const mine = docs.find((d) => d.id === s.id)
+  const others = docs.filter((d) => d.id !== s.id)
+  // deleted elsewhere: keep it open here, it is saved again with the next change
+  if (!mine || mine.updatedAt <= s.updatedAt) return { ...s, others, deleted }
+  return fromDoc(mine, others, deleted)
 }
 
 function loadSettings(): Settings {
@@ -134,32 +184,44 @@ const MAX_UNDO = 200
 export function useEditor() {
   const [state, setState] = useState<State>(loadState)
   const [settings, setSettings] = useState<Settings>(loadSettings)
-  const [activeEnd, setActiveEnd] = useState<EndRef | null>(null)
-  const [selected, setSelected] = useState<string | null>(null)
+  const [selection, setSelection] = useState<string[]>([])
+  const [saveFailed, setSaveFailed] = useState(false)
+  const setActiveEnd = useCallback((end: EndRef | null) => setState((s) => ({ ...s, end })), [])
+  const setSelected = useCallback((id: string | null) => setSelection(id ? [id] : []), [])
 
   // Save shortly after the last change, and right away when the page goes away.
   const latest = useRef(state)
   useEffect(() => {
     latest.current = state
-    const t = window.setTimeout(() => saveState(state), 250)
+    const t = window.setTimeout(() => setSaveFailed(!saveState(state)), 250)
     return () => window.clearTimeout(t)
   }, [state])
   useEffect(() => {
     const flush = () => saveState(latest.current)
+    const onStorage = (e: StorageEvent) => {
+      const saved = e.key === LS_DOCS ? readSaved() : null
+      if (saved) setState((s) => adopt(s, saved))
+      if (e.key === LS_SETTINGS) setSettings(loadSettings())
+    }
+    window.addEventListener('storage', onStorage)
     window.addEventListener('pagehide', flush)
     document.addEventListener('visibilitychange', flush)
     return () => {
+      window.removeEventListener('storage', onStorage)
       window.removeEventListener('pagehide', flush)
       document.removeEventListener('visibilitychange', flush)
     }
   }, [])
-  useEffect(() => writeJson(LS_SETTINGS, settings), [settings])
+  useEffect(() => {
+    if (localStorageText(LS_SETTINGS) !== JSON.stringify(settings)) writeJson(LS_SETTINGS, settings)
+  }, [settings])
 
-  const commit = useCallback((fn: (l: Layout) => Layout) => {
+  /** Change the track as one undo step. `end`: where to build on afterwards, if that changes. */
+  const commit = useCallback((fn: (l: Layout) => Layout, end?: EndRef | null) => {
     const now = Date.now()
     setState((s) => {
       const n = fn(s.present)
-      return n === s.present ? s : { ...s, updatedAt: now, past: [...s.past, s.present].slice(-MAX_UNDO), present: n, future: [] }
+      return n === s.present ? s : { ...s, updatedAt: now, past: [...s.past, { layout: s.present, end: s.end }].slice(-MAX_UNDO), present: n, end: end === undefined ? s.end : end, future: [] }
     })
   }, [])
 
@@ -171,7 +233,7 @@ export function useEditor() {
 
   /** Record `l` as the undo step for live changes made since. */
   const pushHistory = useCallback((l: Layout) => {
-    setState((s) => ({ ...s, past: [...s.past, l].slice(-MAX_UNDO), future: [] }))
+    setState((s) => ({ ...s, past: [...s.past, { layout: l, end: s.end }].slice(-MAX_UNDO), future: [] }))
   }, [])
 
   // The name is not part of undo, so stepping back never renames the track.
@@ -180,7 +242,7 @@ export function useEditor() {
     setState((s) => {
       const prev = s.past.at(-1)
       if (!prev) return s
-      return { ...s, updatedAt: now, past: s.past.slice(0, -1), present: { ...prev, name: s.present.name }, future: [...s.future, s.present] }
+      return { ...s, updatedAt: now, past: s.past.slice(0, -1), present: { ...prev.layout, name: s.present.name }, end: prev.end, future: [...s.future, { layout: s.present, end: s.end }] }
     })
   }, [])
   const redo = useCallback(() => {
@@ -188,34 +250,38 @@ export function useEditor() {
     setState((s) => {
       const next = s.future.at(-1)
       if (!next) return s
-      return { ...s, updatedAt: now, past: [...s.past, s.present], present: { ...next, name: s.present.name }, future: s.future.slice(0, -1) }
+      return { ...s, updatedAt: now, past: [...s.past, { layout: s.present, end: s.end }], present: { ...next.layout, name: s.present.name }, end: next.end, future: s.future.slice(0, -1) }
     })
   }, [])
 
-  const resetCursor = () => {
-    setActiveEnd(null)
-    setSelected(null)
-  }
-
   const createDoc = (layout: Layout) => {
-    const doc: Doc = { id: uid(), updatedAt: Date.now(), layout }
-    setState((s) => fromDoc(doc, [toDoc(s), ...s.others]))
-    resetCursor()
+    setSelection([])
+    const id = uid()
+    const now = Date.now()
+    setState((s) => {
+      // "Oval" next to an existing "Oval" becomes "Oval 2"
+      const names = new Set([s.present.name, ...s.others.map((d) => d.layout.name)])
+      let name = layout.name
+      for (let n = 2; names.has(name); n++) name = `${layout.name} ${n}`
+      return fromDoc({ id, updatedAt: now, layout: { ...layout, name } }, [toDoc(s), ...s.others], s.deleted)
+    })
   }
   const openDoc = (id: string) => {
+    setSelection([])
     setState((s) => {
       const doc = s.others.find((d) => d.id === id)
-      return doc ? fromDoc(doc, [toDoc(s), ...s.others.filter((d) => d !== doc)]) : s
+      return doc ? fromDoc(doc, [toDoc(s), ...s.others.filter((d) => d !== doc)], s.deleted) : s
     })
-    resetCursor()
   }
   const deleteDoc = (id: string) => {
-    const blank: Doc = { id: uid(), updatedAt: Date.now(), layout: defaultLayout() }
-    if (id === state.id) resetCursor()
+    const now = Date.now()
+    const blank: Doc = { id: uid(), updatedAt: now, layout: defaultLayout() }
+    if (id === state.id) setSelection([])
     setState((s) => {
-      if (s.id !== id) return { ...s, others: s.others.filter((d) => d.id !== id) }
+      const deleted = Object.fromEntries([...Object.entries(s.deleted), [id, now] as const].slice(-200))
+      if (s.id !== id) return { ...s, deleted, others: s.others.filter((d) => d.id !== id) }
       const [next, ...rest] = [...s.others].sort((a, b) => b.updatedAt - a.updatedAt)
-      return fromDoc(next ?? blank, rest)
+      return fromDoc(next ?? blank, rest, deleted)
     })
   }
 
@@ -239,15 +305,37 @@ export function useEditor() {
     settings,
     setSettings,
     setInventory,
-    activeEnd,
+    activeEnd: state.end,
     setActiveEnd,
-    selected,
+    /** Ids of all selected pieces. */
+    selection,
+    setSelection,
+    /** The selected piece, if it is exactly one. */
+    selected: selection.length === 1 ? selection[0] : null,
     setSelected,
+    /** The browser refuses to store the tracks. */
+    saveFailed,
   }
 }
 
-function saveState(s: State) {
-  writeJson(LS_DOCS, { current: s.id, docs: [toDoc(s), ...s.others] })
+function localStorageText(k: string) {
+  try {
+    return localStorage.getItem(k)
+  } catch {
+    return null
+  }
+}
+
+/** Saves everything, but keeps newer tracks another tab has saved in the meantime. */
+function saveState(s: State): boolean {
+  const saved = readSaved()
+  const deleted = { ...saved?.deleted, ...s.deleted }
+  // fixed order, so that two tabs with the same tracks write the same text
+  const docs = mergeDocs([toDoc(s), ...s.others], saved?.docs ?? [], deleted).sort((a, b) => (a.id < b.id ? -1 : 1))
+  // each tab has its own open track; the one in front decides which opens next time
+  const next = { current: document.hasFocus() ? s.id : (saved?.current ?? s.id), docs, deleted }
+  if (localStorageText(LS_DOCS) === JSON.stringify(next)) return true
+  return writeJson(LS_DOCS, next)
 }
 
 export type Editor = ReturnType<typeof useEditor>

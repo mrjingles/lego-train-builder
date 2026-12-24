@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { defaultLayout } from '../lib/store'
 import type { Doc, Editor } from '../lib/store'
+import { Icon } from './Icon'
 import { PlanThumb } from './PlanThumb'
 
 type Props = { ed: Editor; onClose: () => void; onOpenFile: () => void }
@@ -28,11 +29,11 @@ export function TracksDialog({ ed, onClose, onOpenFile }: Props) {
       <div className="tracks-in">
         <div className="tracks-head">
           <h2>Meine Strecken</h2>
-          <button className="icon-btn" aria-label="Schließen" onClick={onClose}>✕</button>
+          <button className="icon-btn" aria-label="Schließen" onClick={onClose}><Icon name="close" /></button>
         </div>
         <div className="btns">
-          <button className="btn primary" onClick={create}>＋ Neue Strecke</button>
-          <button className="btn" onClick={onOpenFile}>📂 Datei öffnen</button>
+          <button className="btn primary" onClick={create}><Icon name="plus" size={18} />Neue Strecke</button>
+          <button className="btn" onClick={onOpenFile}><Icon name="folder" size={18} />Datei öffnen</button>
         </div>
         <ul>
           {ed.docs.map((d) => (
@@ -41,7 +42,7 @@ export function TracksDialog({ ed, onClose, onOpenFile }: Props) {
                 <PlanThumb pieces={d.layout.pieces} />
                 <span>
                   <b>{d.layout.name || 'Ohne Namen'}</b>
-                  <span className="small">{d.layout.pieces.length} Teile · {d.id === ed.docId ? 'geöffnet' : when(d.updatedAt)}</span>
+                  <span className="small">{d.layout.pieces.length} {d.layout.pieces.length === 1 ? 'Teil' : 'Teile'} · {d.id === ed.docId ? 'geöffnet' : when(d.updatedAt)}</span>
                 </span>
               </button>
               {confirmId === d.id ? (
@@ -51,14 +52,14 @@ export function TracksDialog({ ed, onClose, onOpenFile }: Props) {
                 </span>
               ) : (
                 <>
-                  <button className="icon-btn" title="Kopie anlegen" aria-label={`${d.layout.name} kopieren`} onClick={() => { ed.createDoc({ ...d.layout, name: `${d.layout.name} (Kopie)` }); onClose() }}>⧉</button>
-                  <button className="icon-btn" title="Löschen" aria-label={`${d.layout.name} löschen`} onClick={() => setConfirmId(d.id)}>🗑</button>
+                  <button className="icon-btn" title="Kopie anlegen" aria-label={`${d.layout.name} kopieren`} onClick={() => { ed.createDoc({ ...d.layout, name: `${d.layout.name} (Kopie)` }); onClose() }}><Icon name="copy" /></button>
+                  <button className="icon-btn" title="Löschen" aria-label={`${d.layout.name} löschen`} onClick={() => setConfirmId(d.id)}><Icon name="trash" /></button>
                 </>
               )}
             </li>
           ))}
         </ul>
-        <p className="hint small">Alles wird automatisch in diesem Browser gespeichert. Für ein Backup oder ein anderes Gerät: Menü ⋮, „Als Datei speichern“.</p>
+        <p className="hint small">Alles wird automatisch in diesem Browser gespeichert. Für ein Backup oder ein anderes Gerät: Menü oben rechts, „Als Datei speichern“.</p>
       </div>
     </dialog>
   )

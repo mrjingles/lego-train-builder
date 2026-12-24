@@ -1,15 +1,10 @@
 import { memo } from 'react'
-import { PIECES, offsetLine, pathPoints, ptsToD } from '../lib/geometry'
+import { PIECES, dir, offsetLine, pathPoints, ptsToD } from '../lib/geometry'
 import type { PieceType } from '../lib/geometry'
 
 type Props = {
   type: PieceType
   state?: number
-  selected?: boolean
-  /** outside the room */
-  warn?: boolean
-  /** lies on another piece */
-  over?: boolean
   ghost?: boolean
 }
 
@@ -27,7 +22,7 @@ function geom(type: PieceType) {
 }
 
 /** Renders a track piece in local coordinates. */
-export const TrackPiece = memo(function TrackPiece({ type, state = 0, selected, warn, over, ghost }: Props) {
+export const TrackPiece = memo(function TrackPiece({ type, state = 0, ghost }: Props) {
   const def = PIECES[type]
   const g = geom(type)
   const isActive = (i: number) => !def.pathState || def.pathState[i] === state
@@ -35,9 +30,6 @@ export const TrackPiece = memo(function TrackPiece({ type, state = 0, selected, 
   const order = [...idx.filter((i) => !isActive(i)), ...idx.filter(isActive)]
   return (
     <g opacity={ghost ? 0.55 : 1}>
-      {selected && g.map((p, i) => <path key={'s' + i} d={p.base} className="trk-sel" />)}
-      {warn && g.map((p, i) => <path key={'w' + i} d={p.base} className="trk-warn" />)}
-      {over && g.map((p, i) => <path key={'o' + i} d={p.base} className="trk-over" />)}
       {order.map((i) => (
         <g key={i} className={isActive(i) ? undefined : 'trk-inactive'}>
           <path d={g[i].base} className={ghost ? 'trk-base ghost' : 'trk-base'} />
@@ -46,8 +38,22 @@ export const TrackPiece = memo(function TrackPiece({ type, state = 0, selected, 
           <path d={g[i].r} className="trk-rail" />
         </g>
       ))}
+      {def.connectors.map((c, i) => (
+        <path key={'j' + i} d={jointD(c)} className="trk-joint" />
+      ))}
     </g>
   )
+})
+
+/** Line across the track where two pieces meet. */
+export const jointD = (c: { x: number; y: number; a: number }) => {
+  const n = dir(c.a + 90)
+  return `M${(c.x + n.x * 4).toFixed(2)} ${(c.y + n.y * 4).toFixed(2)}L${(c.x - n.x * 4).toFixed(2)} ${(c.y - n.y * 4).toFixed(2)}`
+}
+
+/** Colored mark for a selected, overlapping or misplaced piece: a rim below the track or a tint above it. */
+export const PieceMark = memo(function PieceMark({ type, className }: { type: PieceType; className: string }) {
+  return geom(type).map((p, i) => <path key={i} d={p.base} className={className} />)
 })
 
 /** Invisible wide stroke along the piece, so that thin track is easy to hit with a finger. */

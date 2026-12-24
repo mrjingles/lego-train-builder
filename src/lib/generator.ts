@@ -1,7 +1,7 @@
 import { PIECES, STUD_CM, angDiff } from './geometry'
 import type { PieceType } from './geometry'
 import type { Inventory, Piece } from './layout'
-import { attachPiece, bounds, buildGraph, connWorld, countPieces, overlappingPieces } from './layout'
+import { attachPiece, bounds, buildGraph, centerInRoom, connWorld, countPieces, overlappingPieces, rotatePieces } from './layout'
 
 /** Branch tokens: S = straight, P = curve that turns parallel to the main line, B = curve turning back. */
 type BTok = 'S' | 'P' | 'B'
@@ -102,8 +102,27 @@ function best(seqs: Tok[][], check: (seq: Tok[]) => Plan | null, roomW: number, 
   return top
 }
 
-/** Generate track proposals that use the pieces in the catalog and fit the room (sizes in studs). */
-export function generatePlans(inv: Inventory, roomW: number, roomH: number): { plans: Plan[]; reason?: string } {
+export type PlanSize = 'gross' | 'mittel' | 'klein'
+const SHARE: Record<PlanSize, number> = { gross: 1, mittel: 0.72, klein: 0.5 }
+
+/**
+ * Track proposals that use the pieces in the catalog and fit the room (sizes in studs). Smaller sizes fill
+ * only part of the room. The templates are wide, so in a portrait room they are planned lying and turned.
+ */
+export function generatePlans(inv: Inventory, roomW: number, roomH: number, size: PlanSize = 'gross'): { plans: Plan[]; reason?: string } {
+  const portrait = roomH > roomW
+  const [w, h] = portrait ? [roomH, roomW] : [roomW, roomH]
+  // a circle needs 96 studs, with a passing loop next to it 112
+  const part = (v: number) => Math.min(v, Math.max(118, v * SHARE[size]))
+  const res = planWide(inv, part(w), part(h))
+  const plans = res.plans.map((p) => {
+    const pieces = portrait ? rotatePieces(p.pieces, new Set(p.pieces.map((q) => q.id)), 90) : p.pieces
+    return { ...p, pieces: centerInRoom(pieces, roomW, roomH), ...(portrait && { widthCm: p.depthCm, depthCm: p.widthCm }) }
+  })
+  return { ...res, plans }
+}
+
+function planWide(inv: Inventory, roomW: number, roomH: number): { plans: Plan[]; reason?: string } {
   if (inv.curve < 16) return { plans: [], reason: `Für einen Rundkurs brauchst du mindestens 16 Kurven, im Katalog stehen ${inv.curve}.` }
   const plans: Plan[] = []
   const maxA = Math.min(40, Math.floor(inv.straight / 2))
@@ -187,6 +206,30 @@ export function generatePlans(inv: Inventory, roomW: number, roomH: number): { p
     if (b) plans.push(b)
   }
 
+  // Double track: two ovals, 16 studs apart all the way round, joined by a crossover if there is one
+  if (inv.curve >= 32) {
+    let top: Plan | null = null
+    const x = inv.crossover >= 1 ? 1 : 0
+    const combos: [number, number][] = []
+    for (let a = 3 * x; a <= 40; a++) for (let b = 0; b <= a && 4 * (a + b) + 8 - 6 * x <= inv.straight; b++) combos.push([a, b])
+    combos.sort((p, q) => q[0] + q[1] - p[0] - p[1])
+    for (const [a, b] of combos) {
+      if (top && 4 * (a + b) + 8 - 6 * x + 32 + x < top.pieces.length) break
+      const ring = (l: number, d: number, dx: number, dy: number, skip: number) => {
+        const all = build([...rep<Tok>('S', l), ...corner(), ...rep<Tok>('S', d), ...corner(), ...rep<Tok>('S', l), ...corner(), ...rep<Tok>('S', d), ...corner()])
+        // the crossover takes the place of three straights in the middle of the first side
+        const at = Math.floor((a - 3) / 2) + (l - a) / 2
+        return all.filter((_, i) => !skip || i < at || i >= at + 3).map((p) => ({ ...p, x: p.x + dx, y: p.y + dy }))
+      }
+      const pieces = [...ring(a, b, 16, -16, x), ...ring(a + 2, b + 2, 0, 0, x)]
+      if (x) pieces.push(attachPiece('crossover', 0, { x: 16 + 16 * Math.floor((a - 3) / 2), y: -16, a: 0 }))
+      const plan = finalize('twin', x ? 'Zweigleisig mit Gleiswechsel' : 'Zwei Rundkurse ineinander', x ? 'Zwei Gleise nebeneinander rundherum. Über den Gleiswechsel kommen die Züge von einem aufs andere.' : 'Zwei Gleise nebeneinander rundherum, für zwei Züge gleichzeitig.', pieces, 0, roomW, roomH, inv)
+      const aspect = (p: Plan) => Math.abs(p.widthCm / p.depthCm - roomW / roomH)
+      if (plan && (!top || aspect(plan) < aspect(top))) top = plan
+    }
+    if (top) plans.push(top)
+  }
+
   // 6. Dog bone: narrow middle, wide loops at both ends (32 curves)
   if (inv.curve >= 32) {
     const c: Tok[][] = []
@@ -196,7 +239,7 @@ export function generatePlans(inv: Inventory, roomW: number, roomH: number): { p
         const seq: Tok[] = [...rep<Tok>('S', a), ...end, ...rep<Tok>('S', a), ...end]
         c.push(seq)
       }
-    const b = best(c, (seq) => finalize('dogbone', 'Hundeknochen', 'Zwei lange, eng beieinanderliegende Geraden mit großen Schleifen an den Enden. Sieht nach echter zweigleisiger Strecke aus.', build(seq), 0, roomW, roomH, inv), roomW, roomH)
+    const b = best(c, (seq) => finalize('dogbone', 'Hundeknochen', 'Zwei lange Geraden dicht beieinander mit großen Schleifen an den Enden.', build(seq), 0, roomW, roomH, inv), roomW, roomH)
     if (b) plans.push(b)
   }
 
