@@ -2,20 +2,20 @@
 
 Web-App zum Planen von LEGO® City Zugstrecken (2D-Draufsicht).
 
-## Funktionen (v0.1)
-- Vollbild-Canvas mit Zoom/Pan, Seitenleiste im Karten-Stil
-- Schienen: Gerade, Kurve (R40), Weiche links/rechts, Kreuzung – Teile rasten an offenen Enden ein
-- Offene Enden rot, Lücken rot gestrichelt, Teile außerhalb des Raums orange
-- Katalog mit Bestand, „frei“-Anzeige und Einkaufsliste
-- Weichen per Klick umschalten, alle Routen (Rundkurse, Stumpfgleise) farbig
-- Auto-Schließen: findet die kürzeste Verbindung aus Geraden und Kurven
-- Strecke aus Katalog bauen: Vorschläge (Rundkurs, Ausweichgleis, Abstellgleise) nur mit Teilen aus dem Bestand, passend zum Raum
-- Raum/Tisch mit Größe und Untergrund (Parkett, Teppich, Fliesen …)
-- Export als PNG, Bauplan drucken/PDF, Speichern/Öffnen als Datei, Autosave im Browser
+## Funktionen
+- Bauen: Teil anklicken (kommt ans blaue Ende) oder aus der Palette auf die Fläche ziehen; Einrasten mit Vorschau
+- Ändern: Teil auswählen und durch ein anderes ersetzen (eine Weiche nimmt den Platz von zwei Geraden ein); „+ Gerade“ verlängert die Strecke und hält Rundkurse samt Ausweichgleisen geschlossen
+- Mehrere Teile auswählen, verschieben, drehen, verdoppeln, kopieren (auch in eine andere Strecke)
+- Auto-Schließen: verbindet offene Enden, zuerst mit eigenem Bestand und innerhalb des Raums
+- Vorschläge aus dem eigenen Bestand in drei Größen: freie Formen mit Bahnhof, Abkürzung, Kehrschleife und Abstellgleisen, bewertet nach Raumnutzung, Abwechslung und Fahrmöglichkeiten (`src/lib/freeform.ts`), dazu einfache Klassiker. „Andere Ideen“ liefert neue
+- Routen über die Weichen; ein Klick stellt alle Weichen des Weges
+- Katalog mit Bestand, Einkaufsliste nach Teilen und Sets (60205, 60238)
+- Raum mit Größe und Untergrund; Teile außerhalb, Überlappungen und Lücken werden markiert
+- „Meine Strecken“: automatisch im Browser gespeichert, auch mit mehreren offenen Tabs
+- Export: Bild, Bauplan (Teile je Abschnitt gezählt, Stückliste) als Druck/PDF oder Bild, Datei
 
-Menü über ⠿ verschiebbar, ◐ macht es durchsichtig, ✥ verschiebt die ganze Strecke.
-
-Tasten: `1`–`7` Teile (6 = Gleiswechsel 7996, 7 = 90°-Kreuzung, kein Lego-Original), `Tab` andersherum, `Entf` löschen, `R` drehen, `Strg+Z/Y`.
+Tasten: `1`–`7` Teile, `E` Gerade einfügen, `F` umdrehen, `R`/`Umschalt+R` drehen, `Entf` löschen, Pfeile verschieben (mit Umschalt 16 Noppen), `Strg/⌘` + `A`, `C`, `V`, `X`, `D`, `Z`, `Y`, `0` alles zeigen. Umschalt-Klick und Umschalt-Ziehen wählen mehrere Teile.
+Trackpad: zwei Finger verschieben, Aufziehen zoomt. Touch: Teil in der Palette kurz halten, dann ziehen.
 
 ## Entwicklung
 ```bash
