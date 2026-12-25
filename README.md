@@ -7,7 +7,7 @@ Web-App zum Planen von LEGO® City Zugstrecken (2D-Draufsicht).
 - Ändern: Teil auswählen und durch ein anderes ersetzen (eine Weiche nimmt den Platz von zwei Geraden ein); „+ Gerade“ verlängert die Strecke und hält Rundkurse samt Ausweichgleisen geschlossen
 - Mehrere Teile auswählen, verschieben, drehen, verdoppeln, kopieren (auch in eine andere Strecke)
 - Auto-Schließen: verbindet offene Enden, zuerst mit eigenem Bestand und innerhalb des Raums
-- Vorschläge aus dem eigenen Bestand in drei Größen, auch zweigleisig mit Gleiswechsel
+- Vorschläge aus dem eigenen Bestand in drei Größen: freie Formen mit Bahnhof, Abkürzung, Kehrschleife und Abstellgleisen, bewertet nach Raumnutzung, Abwechslung und Fahrmöglichkeiten (`src/lib/freeform.ts`), dazu einfache Klassiker. „Andere Ideen“ liefert neue
 - Routen über die Weichen; ein Klick stellt alle Weichen des Weges
 - Katalog mit Bestand, Einkaufsliste nach Teilen und Sets (60205, 60238)
 - Raum mit Größe und Untergrund; Teile außerhalb, Überlappungen und Lücken werden markiert

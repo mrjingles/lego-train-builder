@@ -101,7 +101,7 @@ table.inv .piece-icon{flex:none;width:36px;height:36px}
 .small{font-size:12px;color:#5f6368}
 label.chk{display:flex;align-items:center;gap:8px;font-size:13px;margin:8px 0}
 @media print{.float,.toolbar,.zoom,.status,.sel-pop{display:none}}
-.plan-thumb{width:96px;height:64px;flex:none;background:#f1f3f4;border-radius:8px}
+.plan-thumb{width:112px;height:84px;flex:none;background:#f1f3f4;border-radius:8px}
 .menu-label{padding:6px 16px 2px;font-size:12px;color:#80868b;font-weight:500}
 .menu button.on{color:var(--accent);font-weight:500}
 .menu .check{margin-left:auto}

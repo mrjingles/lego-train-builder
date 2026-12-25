@@ -62,7 +62,7 @@ function fits(used: Inventory, inv: Inventory) {
   return (Object.keys(used) as PieceType[]).every((k) => used[k] <= inv[k])
 }
 
-function finalize(id: string, name: string, desc: string, pieces: Piece[], expectedOpen: number, roomW: number, roomH: number, inv: Inventory): Plan | null {
+export function finalize(id: string, name: string, desc: string, pieces: Piece[], expectedOpen: number, roomW: number, roomH: number, inv: Inventory): Plan | null {
   const used = countPieces(pieces)
   if (!fits(used, inv)) return null
   const b = bounds(pieces)
@@ -103,7 +103,7 @@ function best(seqs: Tok[][], check: (seq: Tok[]) => Plan | null, roomW: number, 
 }
 
 export type PlanSize = 'gross' | 'mittel' | 'klein'
-const SHARE: Record<PlanSize, number> = { gross: 1, mittel: 0.72, klein: 0.5 }
+export const SHARE: Record<PlanSize, number> = { gross: 1, mittel: 0.72, klein: 0.5 }
 
 /**
  * Track proposals that use the pieces in the catalog and fit the room (sizes in studs). Smaller sizes fill

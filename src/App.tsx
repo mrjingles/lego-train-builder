@@ -13,7 +13,7 @@ import {
 import type { EndRef, Piece, WorldConn } from './lib/layout'
 import { FLOORS, ROOM_MAX, ROOM_MIN, useEditor } from './lib/store'
 import type { Floor } from './lib/store'
-import { generatePlans } from './lib/generator'
+import { suggestPlans } from './lib/freeform'
 import type { Plan, PlanSize } from './lib/generator'
 import { exportPng, openFile, partsTable, printLayout, saveFile } from './lib/exporter'
 import { setsFor, TRACK_SETS } from './lib/sets'
@@ -70,8 +70,12 @@ export default function App() {
   const [menu, setMenu] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
   const [hlRoute, setHlRoute] = useState<number | null>(null)
-  const [ghost, setGhost] = useState<{ pieces: Piece[]; replace?: boolean; center?: boolean; label?: string } | null>(null)
-  const [plans, setPlans] = useState<{ plans: Plan[]; reason?: string } | null>(null)
+  const [ghost, setGhost] = useState<{ pieces: Piece[]; replace?: boolean; center?: boolean; label?: string; plan?: string } | null>(null)
+  const [plans, setPlans] = useState<{ plans: Plan[]; reason?: string; hint?: string } | null>(null)
+  const [planSeed, setPlanSeed] = useState(1)
+  /** Counts up with every search, so that an outdated one stops and can't overwrite newer results. */
+  const planRun = useRef(0)
+  const [planning, setPlanning] = useState(false)
   const [planSize, setPlanSize] = useState<PlanSize>('gross')
   const [busy, setBusy] = useState(false)
   /** Piece being dragged out of the palette. `apply` is what dropping it here does. */
@@ -401,21 +405,31 @@ export default function App() {
     fitSoon()
   }
 
-  const showPlans = (size = planSize) => {
+  const stopPlans = () => {
+    planRun.current++
+    setPlanning(false)
+  }
+  const showPlans = async (size = planSize, seed = planSeed) => {
+    const run = ++planRun.current
+    const current = () => planRun.current === run
     setPlanSize(size)
+    setPlanSeed(seed)
     setTab('build')
     setCollapsed(false)
-    setBusy(true)
+    setPlanning(true)
+    setPlans(null)
     setGhost(null)
-    setTimeout(() => {
-      setPlans(generatePlans(inv, roomW, roomH, size))
-      setBusy(false)
-      window.setTimeout(() => document.querySelector('.plans')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30)
-    }, 30)
+    window.setTimeout(() => document.querySelector('.plan-box')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60)
+    try {
+      const res = await suggestPlans(inv, roomW, roomH, size, seed, current)
+      if (current()) setPlans(res)
+    } finally {
+      if (current()) setPlanning(false)
+    }
   }
   const preview = (pl: Plan) => {
     ed.setSelected(null)
-    setGhost({ pieces: pl.pieces, replace: true, label: pl.name })
+    setGhost({ pieces: pl.pieces, replace: true, label: pl.name, plan: pl.id })
     // the sheet would hide most of the proposal
     if (isPhone()) setCollapsed(true)
     fitSoon()
@@ -475,7 +489,10 @@ export default function App() {
   useEffect(() => {
     sideBody.current?.scrollTo(0, 0)
   }, [tab])
-  useEffect(() => setPlans(null), [inv, roomW, roomH])
+  useEffect(() => {
+    stopPlans()
+    setPlans(null)
+  }, [inv, roomW, roomH])
 
   // keyboard
   useEffect(() => {
@@ -625,7 +642,7 @@ export default function App() {
                   <b>So geht’s los</b>
                   <span className="small">Wähl unten ein Teil, oder starte mit einer fertigen Strecke:</span>
                   <div className="btns">
-                    <button className="btn primary" disabled={busy} onClick={() => showPlans()}><Icon name="wand" size={18} />Aus meinem Bestand</button>
+                    <button className="btn primary" disabled={planning} onClick={() => showPlans()}><Icon name="wand" size={18} />Aus meinem Bestand</button>
                     <button className="btn" onClick={loadDemo}>Beispiel laden</button>
                   </div>
                 </div>
@@ -661,20 +678,22 @@ export default function App() {
                 <button className="btn" onClick={flip} disabled={!currentId} title="Taste F oder Tab"><Icon name="flip" size={18} />Andersherum</button>
                 <button className="btn" onClick={runAutoClose} disabled={busy || graph.open.length < 2}><Icon name="link" size={18} />{busy ? 'Suche …' : 'Auto-Schließen'}</button>
               </div>
-              <h3>Fertige Strecke vorschlagen</h3>
+              <h3 className="plan-box">Fertige Strecke vorschlagen</h3>
               <p className="hint small">Nur mit Teilen aus deinem Bestand und passend zum Raum.</p>
               <div className="row wrap">
                 <div className="seg" role="group" aria-label="Größe der Vorschläge">
                   {(['gross', 'mittel', 'klein'] as PlanSize[]).map((z) => (
-                    <button key={z} aria-pressed={planSize === z} className={planSize === z ? 'on' : ''} onClick={() => (plans ? showPlans(z) : setPlanSize(z))}>{{ gross: 'Groß', mittel: 'Mittel', klein: 'Klein' }[z]}</button>
+                    <button key={z} aria-pressed={planSize === z} className={planSize === z ? 'on' : ''} onClick={() => (plans || planning ? showPlans(z) : setPlanSize(z))}>{{ gross: 'Groß', mittel: 'Mittel', klein: 'Klein' }[z]}</button>
                   ))}
                 </div>
-                <button className="btn primary" disabled={busy} onClick={() => showPlans()}><Icon name="wand" size={18} />{busy ? 'Berechne …' : 'Vorschlagen'}</button>
+                <button className="btn primary" disabled={planning} onClick={() => showPlans(planSize, plans?.plans.length ? planSeed + 1 : planSeed)}><Icon name="wand" size={18} />{planning ? 'Tüftle …' : plans?.plans.length ? 'Andere Ideen' : 'Vorschlagen'}</button>
               </div>
+              <p className="hint small" role="status">{planning ? 'Ich probiere viele Strecken durch. Das dauert ein paar Sekunden.' : ''}</p>
               {plans?.reason && <p className="hint missing">{plans.reason}</p>}
+              {plans?.hint && <p className="hint small">{plans.hint}</p>}
               <div className="plans">
               {plans?.plans.map((pl) => (
-                <button key={pl.id} className={`route${ghost?.label === pl.name ? ' on' : ''}`} onClick={() => preview(pl)}>
+                <button key={pl.id} className={`route${ghost?.plan === pl.id ? ' on' : ''}`} onClick={() => preview(pl)}>
                   <PlanThumb pieces={pl.pieces} />
                   <div style={{ flex: 1 }}>
                     <b>{pl.name}</b>
